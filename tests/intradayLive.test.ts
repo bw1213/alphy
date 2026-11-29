@@ -58,7 +58,7 @@ describe("장중 실시간 매도", () => {
     const r = await intradayCheck(d, b, at(TODAY, "09:10"));
     d = r.day;
     expect(b.calls).toEqual(["sell A 10 market"]);
-    expect(r.messages[0]).toContain("10주 시장가로 팔았습니다");
+    expect(r.messages[0]).toContain("10주 시장가 매도");
     // 다시 와도 같은 가격으론 안 팖, 더 떨어지면 다음 가격
     await intradayCheck(d, b, at(TODAY, "09:11"));
     expect(b.calls).toHaveLength(1);
@@ -93,7 +93,7 @@ describe("장중 실시간 매도", () => {
     b.fill(d.sells[0].orderNo!, 8790);
     const r = await intradayCheck(d, b, at(TODAY, "10:02"));
     expect(b.calls).toHaveLength(1);
-    expect(r.messages.join("\n")).toContain("40주 중 40주 체결, 평균 8,790원");
+    expect(r.messages.join("\n")).toContain("40/40주 체결 평균 8,790원");
     const end = await intradayCheck(r.day, b, at(TODAY, "15:31"));
     expect(end.day.done).toBe(true);
   });

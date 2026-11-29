@@ -181,7 +181,7 @@ export async function POST(req: Request) {
         const at = new Date().toISOString();
         // updatedAt 은 그대로 두어 이미 한 계산을 다음 주문에 그대로 씀
         savePlan({ ...plan, realConfirmedAt: at }, user.id, process.env, acct);
-        await notify(user.id, `${tagFor(user, acct)}[알피] 실전 전환을 확인했습니다. 다음 거래일 아침부터 실전 계좌로 자동 주문합니다 (${plan.label}, 운용 금액 ${plan.budget.toLocaleString("ko-KR")}원).`).catch(() => false);
+        await notify(user.id, `${tagFor(user, acct)}[알피] 실전 전환 · ${plan.label} (운용 ${plan.budget.toLocaleString("ko-KR")}원), 다음 거래일부터 주문`).catch(() => false);
         return NextResponse.json({ ok: true, confirmedAt: at });
       }
       case "clear": {

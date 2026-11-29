@@ -78,9 +78,9 @@ describe("섞은 운용 계산", () => {
     expect(r).toMatchObject({ status: "ok", markets: ["KR", "US"], fx: 1400, dataDate: "2026-11-16" });
     expect(r.orders.map((o) => `${o.side} ${o.ticker}`).sort()).toEqual(["buy 069500", "buy SPY"]);
     const text = formatReport(r);
-    expect(text).toContain("한국 장 시작(09:00) 주문 1건");
-    expect(text).toContain("미국 장 시작(뉴욕 09:32) 주문 1건");
-    expect(text).not.toContain("저녁 계산");
+    expect(text).toContain("한국 장 주문 1건");
+    expect(text).toContain("미국 장 주문 1건");
+    expect(text).not.toContain("저녁");
   });
 
   it("한쪽 시장이 쉬었으면 직전 종가로 채워 계산, 새 시세가 없으면 건너뜀", async () => {

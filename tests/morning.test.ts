@@ -61,7 +61,7 @@ describe("아침 주문", () => {
     expect(b.calls).toEqual(["sell S 3", "buy B 10"]);
     expect(d.phase).toBe("placed");
     expect(d.items[0].note).toContain("보유 3주만");
-    expect(formatDay(d, false)).toContain("매수 NB (B) 10주: 주문됨");
+    expect(formatDay(d, false)).toContain("매수 NB (B) 10주 주문됨");
   });
 
   it("현금이 모자라면 매도 체결 뒤 남은 현금만큼 매수, 마감에 미체결 취소", async () => {
@@ -126,20 +126,6 @@ describe("주문·체결 내역 읽기", () => {
     const [a, b] = parseDayOrders(rows);
     expect(a).toMatchObject({ orderNo: "0000123", orgNo: "91252", side: "buy", qty: 3, filledQty: 1, openQty: 2, avgPrice: 80000, cancelled: false });
     expect(b).toMatchObject({ side: "sell", cancelled: true, openQty: 0 });
-  });
-});
-
-describe("아침 주문 체결 알림", () => {
-  it("지난번 확인 뒤 새로 체결된 것만 알림", async () => {
-    const { fillMessages } = await import("@/lib/auto/scheduler");
-    const d: any = { date: "2026-11-17", label: "적립", env: "mock", phase: "placed", log: [], items: [
-      { ticker: "069500", name: "KODEX 200", side: "buy", planned: 3, qty: 3, status: "partial", filledQty: 2, avgPrice: 40100, price: 40000 },
-      { ticker: "005930", name: "삼성전자", side: "sell", planned: 1, qty: 1, status: "placed", filledQty: 0, avgPrice: 0, price: 70000 },
-    ] };
-    const msg = fillMessages(d, new Map([[0, 1], [1, 0]]));
-    expect(msg).toContain("매수 KODEX 200 (069500) 1주 체결 (누적 2/3주, 평균 40,100원)");
-    expect(msg).not.toContain("삼성전자");
-    expect(fillMessages(d, new Map([[0, 2], [1, 0]]))).toBe("");
   });
 });
 

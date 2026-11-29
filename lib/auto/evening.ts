@@ -362,37 +362,37 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   return r;
 }
 
+export const shortDate = (d: string) => d.slice(5).replace("-", "/");
+const signed = (n: number) => `${n >= 0 ? "+" : "-"}${won(Math.abs(n))}`;
+export const alertWarnings = (r: EveningReport) => r.warnings
+  .filter((w) => !w.startsWith("직접 작성한 코드") && !(r.orders.length && w.includes("보유 수량이 다릅니다")))
+  .map((w) => w.replace(/ \(아직 [^)]*\)/, ""))
+  .slice(0, 2);
+
 export function formatReport(r: EveningReport): string {
   const mixed = (r.markets?.length ?? 0) > 1;
-  const head = `[알피] ${r.runDate} ${mixed ? "" : "저녁 "}계산 · ${r.label}`;
-  if (r.status === "error") return `${head}\n계산하지 못했습니다: ${r.error}`;
-  if (r.status === "holiday") return `${head}\n${r.noData ? "지난 계산 뒤로 새 시세가 없어 건너뜁니다." : "오늘은 휴장일로 보고 건너뜁니다."}`;
+  const head = `[알피] ${shortDate(r.runDate)} ${mixed ? "" : "저녁 "}· ${r.label}`;
+  if (r.status === "error") return `${head}\n계산 실패: ${r.error}`;
+  if (r.status === "holiday") return `${head}\n${r.noData ? "새 시세 없음, 건너뜀" : "휴장일, 건너뜀"}`;
   const lines = [head];
-  if (r.lossStop) lines.push(`!! 손실 한도 도달: 운용 금액 대비 -${r.lossStop.loss.toFixed(1)}% (한도 -${r.lossStop.limit}%). 자동 매매를 멈췄습니다.`);
-  if (r.accountTotal != null) lines.push(`계좌 평가액 ${won(r.accountTotal)} (예수금 ${won(r.accountCash ?? 0)} · 주식 ${won(r.accountStock ?? 0)})`);
-  if (r.accountPnl != null) lines.push(`운용 시작 뒤 계좌 손익 ${r.accountPnl >= 0 ? "+" : "-"}${won(Math.abs(r.accountPnl))}`);
-  if (r.equity != null) lines.push(`전략 계산 평가액(가상, 운용 금액에서 출발) ${won(r.equity)}`);
-  const orderLine = (o: AutoOrder) => `- ${o.side === "buy" ? "매수" : "매도"} ${withCode(o.name, o.ticker)} ${o.qty}주 (약 ${won(o.amount)})${o.note ? ` · ${o.note}` : ""}`;
-  if (!r.orders.length) lines.push(`${mixed ? "다음" : "내일"} 주문: 없음${r.kept ? " (보유 유지)" : ""}`);
+  if (r.lossStop) lines.push(`!! 손실 한도 도달 -${r.lossStop.loss.toFixed(1)}% (한도 -${r.lossStop.limit}%) → 자동 매매 멈춤`);
+  if (r.accountTotal != null) lines.push(`평가액 ${won(r.accountTotal)}${r.accountPnl != null ? ` (${signed(r.accountPnl)})` : ""}`);
+  const orderLine = (o: AutoOrder) => `- ${o.side === "buy" ? "매수" : "매도"} ${withCode(o.name, o.ticker)} ${o.qty}주 약 ${won(o.amount)}`;
+  if (!r.orders.length) lines.push(`주문 없음${r.kept ? " (보유 유지)" : ""}`);
   else if (mixed) {
-    for (const [m, title] of [["KR", "한국 장 시작(09:00) 주문"], ["US", "미국 장 시작(뉴욕 09:32) 주문"]] as const) {
+    for (const [m, title] of [["KR", "한국 장 주문"], ["US", "미국 장 주문"]] as const) {
       const os = r.orders.filter((o) => marketOf(o.ticker) === m);
-      if (os.length) { lines.push(`${title} ${os.length}건:`); for (const o of os) lines.push(orderLine(o)); }
+      if (os.length) { lines.push(`${title} ${os.length}건`); for (const o of os) lines.push(orderLine(o)); }
     }
   } else {
-    lines.push(`${r.market === "US" ? "오늘 밤 미국 장 시작 주문" : "내일 아침 주문"} ${r.orders.length}건:`);
+    lines.push(`${r.market === "US" ? "오늘 밤 미국 장 주문" : "내일 아침 주문"} ${r.orders.length}건`);
     for (const o of r.orders) lines.push(orderLine(o));
   }
   if (r.sellLevels.length) {
-    lines.push("장중 매도 기준:");
-    for (const s of r.sellLevels) lines.push(`- ${withCode(s.name, s.ticker)} ${won(s.price)} ${s.kind === "take_profit" ? "이상" : "이하"}${r.intraday ? ` → ${s.qty ? `${s.qty}주` : "전부"} 매도` : ""} (오늘 ${won(s.close)}, ${s.gap >= 0 ? "+" : ""}${s.gap.toFixed(1)}%) · ${s.label}`);
+    lines.push(r.intraday ? `장중 매도 기준${r.market === "US" || mixed ? "" : " (시장가)"}` : "매도 기준 (종가 확인, 다음 날 매도)");
+    for (const s of r.sellLevels) lines.push(`- ${withCode(s.name, s.ticker)} ${won(s.price)} ${s.kind === "take_profit" ? "이상" : "이하"}${r.intraday && s.qty ? ` ${s.qty}주` : ""} (${s.gap >= 0 ? "+" : ""}${s.gap.toFixed(1)}%)`);
   }
-  if (r.holdingsFrom === "backtest") lines.push("※ 계좌를 읽지 못해 전략상 보유로 계산했습니다.");
-  for (const w of r.warnings.slice(0, 3)) lines.push(`※ ${w}`);
-  if (r.orders.length && mixed) lines.push("한국 종목은 다음 한국 장에, 미국 종목은 다음 미국 장에 자동으로 냅니다. 미국 종목은 현재가 ±1% 지정가입니다. 멈추려면 계좌 화면(한국투자증권)의 긴급 정지를 누르세요.");
-  else if (r.orders.length) lines.push(r.market === "US"
-    ? "이 주문은 오늘 밤 미국 장이 열리면(뉴욕 09:32) 현재가 ±1% 지정가로 자동으로 냅니다. 멈추려면 계좌 화면(한국투자증권)의 긴급 정지를 누르세요."
-    : "이 주문은 다음 거래일 아침에 자동으로 냅니다. 멈추려면 계좌 화면(한국투자증권)의 긴급 정지를 누르세요.");
-  if (r.sellLevels.length) lines.push(r.intraday ? (mixed ? "다음 거래일 장중(한국 09:00~15:20, 미국 뉴욕 09:35~15:50)에 이 가격에 닿으면 바로 팝니다." : r.market === "US" ? "오늘 밤 미국 장중(뉴욕 09:35~15:50)에 이 가격(달러로 바꾼 값)에 닿으면 바로 팝니다." : "다음 거래일 장중(09:00~15:20)에 이 가격에 닿으면 바로 시장가로 팝니다.") : "장중 실시간 매도가 꺼져 있어 이 가격은 알림용입니다 (종가로 확인해 다음 날 아침에 팝니다).");
+  if (r.holdingsFrom === "backtest") lines.push("※ 계좌를 못 읽어 전략 보유로 계산");
+  for (const w of alertWarnings(r)) lines.push(`※ ${w}`);
   return lines.join("\n");
 }

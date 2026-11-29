@@ -112,7 +112,7 @@ export async function intradayCheck(d: IntradayDay, b: Broker, now: number, lim:
   const hm = clockOf(d.market ?? "KR", now).hm;
   const ses = sessionOf(d);
   const krw = (usdOrWon: number) => (d.market === "US" ? usdOrWon * (d.fx ?? 0) : usdOrWon);
-  const head = `[알피] ${d.date} ${d.market === "US" ? "미국 " : ""}장중 매도 · ${d.label} (${d.env === "real" ? "실전" : "모의투자"})`;
+  const head = `[알피] ${d.market === "US" ? "미국 " : ""}장중 매도 · ${d.label} (${d.env === "real" ? "실전" : "모의"})`;
 
   if (hm >= ses.watchFrom && hm < ses.watchUntil && b.quote) {
     const used = new Set(d.sells.flatMap((s) => s.keys));
@@ -139,12 +139,13 @@ export async function intradayCheck(d: IntradayDay, b: Broker, now: number, lim:
         qty, status: "waiting", filledQty: 0, avgPrice: 0, label: hit.levels.map((l) => l.label).join(", "), at: hm };
       if (d.market === "US") s.level = levelPrice(hit.kind === "drop" ? hit.levels.at(-1)! : top);
       d.sells.push(s);
-      const how = d.market === "US" ? "지정가(현재가 -1%)" : "시장가";
+      const how = d.market === "US" ? "지정가" : "시장가";
       const what = `${withCode(top.name, t)} 현재가 ${money(d.market, price)}가 ${money(d.market, s.level)} ${hit.kind === "take_profit" ? "이상" : "이하"}(${s.label})`;
+      const short = `${withCode(top.name, t)} ${money(d.market, price)} (기준 ${money(d.market, s.level)} ${hit.kind === "take_profit" ? "이상" : "이하"})`;
       if (qty <= 0) {
         Object.assign(s, { status: "skipped", error: "계좌에 팔 주식이 없습니다." });
         d.log.push(`${hm} ${what}: 팔 주식이 없어 건너뜀`);
-        msgs.push(`${head}\n${what}에 닿았지만 계좌에 팔 주식이 없습니다.`);
+        msgs.push(`${head}\n${short}: 팔 주식 없음`);
         continue;
       }
       try {
@@ -154,11 +155,11 @@ export async function intradayCheck(d: IntradayDay, b: Broker, now: number, lim:
         Object.assign(s, { status: "placed", orderNo: res.orderNo, orgNo: res.orgNo });
         held.set(t, have - qty);
         d.log.push(`${hm} ${what} → ${qty}주 ${how} 매도 (주문번호 ${res.orderNo})`);
-        msgs.push(`${head}\n${what}에 닿아 ${qty}주 ${how}로 팔았습니다.${qty < want && !allOut ? ` (계좌에 ${have}주만 있음)` : ""}`);
+        msgs.push(`${head}\n${short} → ${qty}주 ${how} 매도${qty < want && !allOut ? ` (계좌에 ${have}주만)` : ""}`);
       } catch (err) {
         Object.assign(s, { status: "failed", error: (err as Error).message });
         d.log.push(`${hm} ${what} → 매도 실패: ${(err as Error).message}`);
-        msgs.push(`${head}\n${what}에 닿았지만 주문하지 못했습니다: ${(err as Error).message}`);
+        msgs.push(`${head}\n${short} → 주문 실패: ${(err as Error).message}`);
       }
     }
   }
@@ -170,7 +171,7 @@ export async function intradayCheck(d: IntradayDay, b: Broker, now: number, lim:
     for (const s of d.sells) {
       if (s.told || !s.orderNo || !(s.status === "filled" || s.status === "cancelled" || hm >= ses.close)) continue;
       s.told = true;
-      msgs.push(`${head}\n${withCode(s.name, s.ticker)} ${s.qty}주 중 ${s.filledQty}주 체결${s.filledQty ? `, 평균 ${money(d.market, s.avgPrice)}` : ""}.`);
+      msgs.push(`${head}\n${withCode(s.name, s.ticker)} ${s.filledQty}/${s.qty}주 체결${s.filledQty ? ` 평균 ${money(d.market, s.avgPrice)}` : ""}`);
     }
   }
 

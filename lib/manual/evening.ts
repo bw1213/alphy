@@ -3,7 +3,7 @@
  * 계좌 보유만 증권사 대신 사람이 기록한 예수금·보유로 넣는다. 주문은 내지 않고 안내만 한다.
  */
 import type { Holding } from "../kis/trading";
-import { runEvening, type EveningDeps, type EveningReport } from "../auto/evening";
+import { alertWarnings, runEvening, shortDate, type EveningDeps, type EveningReport } from "../auto/evening";
 import { notify } from "../auto/telegram";
 import { planMarket } from "../auto/session";
 import { loadHistory } from "./value";
@@ -28,32 +28,26 @@ export async function runManual(a: ManualAccount, trigger: EveningReport["trigge
   return runEvening({ ...a.plan, intraday: false }, trigger, { ...deps, holdings: manualHoldings(a, (t) => book?.map[t]?.close), manual: { others: a.others ?? "sell" } });
 }
 
-/** 텔레그램으로 보낼 글: 내일 직접 할 주문 */
 export function formatManual(a: ManualAccount, r: EveningReport): string {
-  const head = `[알피 수동 매매] ${r.runDate} · ${a.name} (${a.broker}) · ${r.label}`;
-  if (r.status === "error") return `${head}\n계산하지 못했습니다: ${r.error}`;
-  if (r.status === "holiday") return `${head}\n오늘은 휴장일로 보고 건너뜁니다.`;
+  const head = `[알피] ${shortDate(r.runDate)} 수동 · ${a.name} · ${r.label}`;
+  if (r.status === "error") return `${head}\n계산 실패: ${r.error}`;
+  if (r.status === "holiday") return `${head}\n휴장일, 건너뜀`;
   const lines = [head];
-  if (r.accountTotal != null) lines.push(`기록한 계좌 평가액 ${won(r.accountTotal)} (예수금 ${won(r.accountCash ?? 0)})`);
-  if (!r.orders.length) lines.push(r.kept ? "다음 거래일 할 일: 없음 (보유 유지)" : "다음 거래일 할 일: 없음");
+  if (r.accountTotal != null) lines.push(`평가액 ${won(r.accountTotal)}`);
+  if (!r.orders.length) lines.push(`할 일 없음${r.kept ? " (보유 유지)" : ""}`);
   else {
-    lines.push(`다음 거래일에 직접 주문할 것 ${r.orders.length}건:`);
-    for (const o of r.orders) lines.push(`- ${o.side === "buy" ? "매수" : "매도"} ${o.name} ${o.qty}주 (오늘 종가 ${won(o.price)}, 약 ${won(o.amount)})${o.note ? ` · ${o.note}` : ""}`);
+    lines.push(`내일 직접 주문 ${r.orders.length}건`);
+    for (const o of r.orders) lines.push(`- ${o.side === "buy" ? "매수" : "매도"} ${o.name} ${o.qty}주 (종가 ${won(o.price)})`);
     const cash = r.accountCash ?? 0;
     const buy = r.orders.filter((o) => o.side === "buy").reduce((s, o) => s + o.amount, 0);
     const sell = r.orders.filter((o) => o.side === "sell").reduce((s, o) => s + o.amount, 0);
-    if (buy > cash + sell) lines.push(`※ 매수에 약 ${won(buy)} 필요한데 예수금(+매도 대금)이 약 ${won(cash + sell)}입니다. 입금하거나 수량을 줄이세요.`);
-  }
-  if (r.targets?.length) {
-    lines.push("전략상 목표 보유 (지금 → 목표):");
-    for (const t of r.targets) lines.push(`- ${t.name} ${t.curQty}주 → ${t.targetQty}주${t.outside ? " (전략에 없는 종목)" : ""}`);
+    if (buy > cash + sell) lines.push(`※ 현금 부족: 필요 ${won(buy)}, 가능 ${won(cash + sell)}`);
   }
   if (r.sellLevels.length) {
-    lines.push("종가가 이 가격에 닿으면 다음 날 매도 안내:");
-    for (const s of r.sellLevels) lines.push(`- ${s.name} ${won(s.price)} ${s.kind === "take_profit" ? "이상" : "이하"} (오늘 ${won(s.close)}, ${s.gap >= 0 ? "+" : ""}${s.gap.toFixed(1)}%) · ${s.label}`);
+    lines.push("매도 기준 (종가)");
+    for (const s of r.sellLevels) lines.push(`- ${s.name} ${won(s.price)} ${s.kind === "take_profit" ? "이상" : "이하"} (${s.gap >= 0 ? "+" : ""}${s.gap.toFixed(1)}%)`);
   }
-  for (const w of r.warnings.slice(0, 3)) lines.push(`※ ${w}`);
-  if (r.orders.length) lines.push("주문하고 체결되면 알피 \"수동 매매\" 화면에서 체결을 기록해 주세요. 기록한 잔고로 다음 계산을 합니다.");
+  for (const w of alertWarnings(r)) lines.push(`※ ${w}`);
   return lines.join("\n");
 }
 
