@@ -375,6 +375,7 @@ export function formatReport(r: EveningReport): string {
   if (r.status === "error") return `${head}\n계산 실패: ${r.error}`;
   if (r.status === "holiday") return `${head}\n${r.noData ? "새 시세 없음, 건너뜀" : "휴장일, 건너뜀"}`;
   const lines = [head];
+  const manual = r.account === "manual";
   if (r.lossStop) lines.push(`!! 손실 한도 도달 -${r.lossStop.loss.toFixed(1)}% (한도 -${r.lossStop.limit}%) → 자동 매매 멈춤`);
   if (r.accountTotal != null) lines.push(`평가액 ${won(r.accountTotal)}${r.accountPnl != null ? ` (${signed(r.accountPnl)})` : ""}`);
   const orderLine = (o: AutoOrder) => `- ${o.side === "buy" ? "매수" : "매도"} ${withCode(o.name, o.ticker)} ${o.qty}주 약 ${won(o.amount)}`;
@@ -382,11 +383,17 @@ export function formatReport(r: EveningReport): string {
   else if (mixed) {
     for (const [m, title] of [["KR", "한국 장 주문"], ["US", "미국 장 주문"]] as const) {
       const os = r.orders.filter((o) => marketOf(o.ticker) === m);
-      if (os.length) { lines.push(`${title} ${os.length}건`); for (const o of os) lines.push(orderLine(o)); }
+      if (os.length) { lines.push(`${title}${manual ? " (직접)" : ""} ${os.length}건`); for (const o of os) lines.push(orderLine(o)); }
     }
   } else {
-    lines.push(`${r.market === "US" ? "오늘 밤 미국 장 주문" : "내일 아침 주문"} ${r.orders.length}건`);
+    lines.push(`${r.market === "US" ? "오늘 밤 미국 장 주문" : "내일 아침 주문"}${manual ? " (직접)" : ""} ${r.orders.length}건`);
     for (const o of r.orders) lines.push(orderLine(o));
+  }
+  if (manual && r.orders.length) {
+    const buy = r.orders.filter((o) => o.side === "buy").reduce((s, o) => s + o.amount, 0);
+    const sell = r.orders.filter((o) => o.side === "sell").reduce((s, o) => s + o.amount, 0);
+    const cash = r.accountCash ?? 0;
+    if (buy > cash + sell) lines.push(`※ 현금 부족: 필요 ${won(buy)}, 가능 ${won(cash + sell)}`);
   }
   if (r.sellLevels.length) {
     lines.push(r.intraday ? `장중 매도 기준${r.market === "US" || mixed ? "" : " (시장가)"}` : "매도 기준 (종가 확인, 다음 날 매도)");
