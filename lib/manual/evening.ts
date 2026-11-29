@@ -3,15 +3,13 @@
  * 계좌 보유만 증권사 대신 사람이 기록한 예수금·보유로 넣는다. 주문은 내지 않고 안내만 한다.
  */
 import type { Holding } from "../kis/trading";
-import { alertWarnings, runEvening, shortDate, type EveningDeps, type EveningReport } from "../auto/evening";
+import { formatReport, runEvening, type EveningDeps, type EveningReport } from "../auto/evening";
 import { notify } from "../auto/telegram";
 import { planMarket } from "../auto/session";
 import { loadHistory } from "./value";
 import { appendManualLog, loadAccounts, loadManualLog, type ManualAccount } from "./store";
 
 type Env = Record<string, string | undefined>;
-
-const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 
 /** 기록한 보유를 저녁 계산이 읽는 모양으로 */
 export const manualHoldings = (a: ManualAccount, price: (t: string) => number | undefined = () => undefined) => async () => ({
@@ -28,28 +26,7 @@ export async function runManual(a: ManualAccount, trigger: EveningReport["trigge
   return runEvening({ ...a.plan, intraday: false }, trigger, { ...deps, holdings: manualHoldings(a, (t) => book?.map[t]?.close), manual: { others: a.others ?? "sell" } });
 }
 
-export function formatManual(a: ManualAccount, r: EveningReport): string {
-  const head = `[알피] ${shortDate(r.runDate)} 수동 · ${a.name} · ${r.label}`;
-  if (r.status === "error") return `${head}\n계산 실패: ${r.error}`;
-  if (r.status === "holiday") return `${head}\n휴장일, 건너뜀`;
-  const lines = [head];
-  if (r.accountTotal != null) lines.push(`평가액 ${won(r.accountTotal)}`);
-  if (!r.orders.length) lines.push(`할 일 없음${r.kept ? " (보유 유지)" : ""}`);
-  else {
-    lines.push(`내일 직접 주문 ${r.orders.length}건`);
-    for (const o of r.orders) lines.push(`- ${o.side === "buy" ? "매수" : "매도"} ${o.name} ${o.qty}주 (종가 ${won(o.price)})`);
-    const cash = r.accountCash ?? 0;
-    const buy = r.orders.filter((o) => o.side === "buy").reduce((s, o) => s + o.amount, 0);
-    const sell = r.orders.filter((o) => o.side === "sell").reduce((s, o) => s + o.amount, 0);
-    if (buy > cash + sell) lines.push(`※ 현금 부족: 필요 ${won(buy)}, 가능 ${won(cash + sell)}`);
-  }
-  if (r.sellLevels.length) {
-    lines.push("매도 기준 (종가)");
-    for (const s of r.sellLevels) lines.push(`- ${s.name} ${won(s.price)} ${s.kind === "take_profit" ? "이상" : "이하"} (${s.gap >= 0 ? "+" : ""}${s.gap.toFixed(1)}%)`);
-  }
-  for (const w of alertWarnings(r)) lines.push(`※ ${w}`);
-  return lines.join("\n");
-}
+export const formatManual = (a: ManualAccount, r: EveningReport): string => `〔${a.name}〕\n${formatReport(r)}`;
 
 /** 한 사람의 수동 계좌 모두: 계산 + 기록 + 알림. 돌려줌: 계산한 계좌 수와 실패 수 */
 export async function manualEveningFor(user: string, trigger: EveningReport["trigger"], opts: { notify?: boolean; e?: Env; only?: string; load?: EveningDeps["load"]; now?: number } = {}): Promise<{ ok: number; fail: number; reports: Record<string, EveningReport> }> {

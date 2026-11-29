@@ -61,9 +61,9 @@ const marketsOf = (u: User, e: Env, acct: string): Market[] => { const p = loadP
 /** 운용이 있는 계좌만 (기본 계좌는 예전처럼 늘 봄) */
 const planAccounts = (u: User, e: Env): string[] => kisAccountIds(u.id, e).filter((a) => a === KIS_ID || !!loadPlan(u.id, e, a));
 
-/** 한국투자증권 계좌를 둘 이상 쓰면 알림 앞에 계좌 이름 */
+/** 계좌가 둘 이상이면 알림 앞에 계좌 이름 */
 export function tagFor(u: User, acct: string, e: Env = process.env): string {
-  return extraKisAccounts(u.id, e).length ? `〔${kisAccountName(u.id, acct, e)}〕\n` : "";
+  return extraKisAccounts(u.id, e).length || loadAccounts(u.id, e).length ? `〔${kisAccountName(u.id, acct, e)}〕\n` : "";
 }
 const notifyAcct = (u: User, acct: string, text: string, e: Env) => notify(u.id, `${tagFor(u, acct, e)}${text}`, e)
   .catch((err) => { console.error(`[auto] ${u.id} 알림 실패: ${(err as Error).message}`); return false; });
