@@ -36,7 +36,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, chatName: n.chatName });
       }
       case "test": {
-        const sent = await notify(user.id, "[알피] 시험 알림입니다. 저녁 계산 결과가 이렇게 옵니다.");
+        const sent = await notify(user.id, "[알피] 시험 알림");
         if (!sent) return NextResponse.json({ error: "봇 또는 내 대화방이 연결되지 않았습니다." }, { status: 400 });
         return NextResponse.json({ ok: true });
       }

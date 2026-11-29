@@ -256,16 +256,16 @@ const ST: Record<ItemStatus, string> = { waiting: "대기", placed: "주문됨",
 export const statusLabel = (s: ItemStatus) => ST[s];
 
 export function formatDay(d: MorningDay, final: boolean): string {
-  const env = d.env === "real" ? "실전" : "모의투자";
-  const head = `[알피] ${d.date} ${d.market === "US" ? "미국 장 시작" : "아침"} ${final ? "매매 결과" : "주문"} · ${d.label} (${env})`;
-  if (d.phase === "skipped") return `${head}\n주문하지 않았습니다: ${d.reason}`;
+  const head = `[알피] ${d.date.slice(5).replace("-", "/")} ${d.market === "US" ? "미국 " : ""}${final ? "매매 결과" : "주문"} · ${d.label} (${d.env === "real" ? "실전" : "모의"})`;
+  if (d.phase === "skipped") return `${head}\n주문 안 함: ${d.reason}`;
   if (!d.items.length) return `${head}\n${d.reason ?? "주문 없음"}`;
+  const px = (n: number) => (d.market === "US" ? `$${n.toFixed(2)}` : won(n));
   const lines = [head];
   for (const it of d.items) {
-    const fill = it.filledQty > 0 ? ` · ${it.filledQty}주 체결 평균 ${d.market === "US" ? `$${it.avgPrice.toFixed(2)}` : won(it.avgPrice)}` : "";
-    lines.push(`- ${it.side === "buy" ? "매수" : "매도"} ${withCode(it.name, it.ticker)} ${it.qty}주: ${ST[it.status]}${fill}${it.error ? ` (${it.error})` : ""}`);
+    const state = it.filledQty > 0 && it.filledQty < it.qty ? `${it.filledQty}/${it.qty}주 체결` : `${it.qty}주 ${ST[it.status]}`;
+    const fill = it.filledQty > 0 ? ` 평균 ${px(it.avgPrice)}` : "";
+    lines.push(`- ${it.side === "buy" ? "매수" : "매도"} ${withCode(it.name, it.ticker)} ${state}${fill}${it.error ? ` (${it.error})` : ""}`);
   }
-  if (!final && d.phase === "buying") lines.push("매수는 매도 체결 뒤 남은 현금으로 합니다.");
-  if (d.phase === "stopped") lines.push("긴급 정지로 남은 주문을 취소했습니다.");
+  if (d.phase === "stopped") lines.push("긴급 정지: 남은 주문 취소");
   return lines.join("\n");
 }

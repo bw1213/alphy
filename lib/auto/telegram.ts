@@ -76,7 +76,7 @@ export async function verifyLink(user: string, e: Env = process.env, f: Fetch = 
   const chat = hit.message.chat;
   const next: NotifyFile = { chatId: Number(chat.id), chatName: [chat.first_name, chat.last_name].filter(Boolean).join(" ") || chat.username || chat.title || "" };
   saveNotify(next, user, e);
-  await call(token, "sendMessage", { chat_id: next.chatId, text: "알피 알림이 연결되었습니다." }, f).catch(() => null);
+  await call(token, "sendMessage", { chat_id: next.chatId, text: "[알피] 알림 연결됨" }, f).catch(() => null);
   return next;
 }
 

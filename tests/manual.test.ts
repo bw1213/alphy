@@ -159,9 +159,8 @@ describe("저녁 안내", () => {
     expect(r.accountTotal).toBe(1_000_000);
     expect(r.orders[0]).toMatchObject({ ticker: "069500", side: "buy", qty: 1, curQty: 0 });
     const text = formatManual(a, r);
-    expect(text).toContain("직접 주문할 것 1건");
+    expect(text).toContain("직접 주문 1건");
     expect(text).toContain("매수 KODEX 200 1주");
-    expect(text).toContain("체결을 기록");
     // 이미 1주 샀다고 기록했으면 살 것이 없음
     const b = applyTrade(a, { ticker: "069500", side: "buy", qty: 1, price: 40000, fee: 0 });
     const r2 = (await runManual(b, "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner" }))!;
@@ -311,7 +310,7 @@ describe("수동 계좌: 목표 보유 기준", () => {
     expect(t.curQty).toBe(10);
     expect(t.targetQty).toBe(1); // 평가액 100만 원 × 전략 비중 약 4% ÷ 4만 원
     expect(r.orders[0]).toMatchObject({ ticker: "069500", side: "sell", qty: 9, targetQty: 1 });
-    expect(formatManual(a, r)).toContain("목표 보유");
+    expect(formatManual(a, r)).toContain("매도 KODEX 200 9주");
   });
 });
 

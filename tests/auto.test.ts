@@ -162,7 +162,7 @@ describe("저녁 계산", () => {
     // 장중 실시간 매도(기본 켬): 팔 수량까지, 추가 매도 단계 가격도 같이
     expect(r.intraday).toBe(true);
     expect(lv.qty).toBeGreaterThan(0);
-    expect(formatReport(r)).toContain("바로 시장가로");
+    expect(formatReport(r)).toContain("장중 매도 기준 (시장가)");
     // 끄면 알림용 가격 하나만 (수량 없음)
     const off = await runEvening({ ...plan("2026-10-01"), intraday: false }, "schedule", { load: loader(data), now: at(today, "18:00"), env, user: "owner" });
     expect(off.intraday).toBe(false);
@@ -178,7 +178,7 @@ describe("저녁 계산", () => {
     const r = await runEvening(usPlan, "schedule", { load: usLoad, now: at(today, "18:00"), env, user: "owner" });
     expect(r).toMatchObject({ status: "ok", market: "US", fx: 1400, dataDate: "2026-11-13" });
     expect(r.orders[0]).toMatchObject({ ticker: "AAPL", side: "buy" });
-    expect(formatReport(r)).toContain("오늘 밤 미국 장 시작 주문");
+    expect(formatReport(r)).toContain("오늘 밤 미국 장 주문");
     // 화요일 저녁인데 시세가 그대로(미국 휴장) → 같은 신호로 또 주문하지 않게 건너뜀
     const r2 = await runEvening(usPlan, "schedule", { load: usLoad, now: at("2026-11-17", "18:00"), env, user: "owner", prevDataDate: "2026-11-13" });
     expect(r2.status).toBe("holiday");
@@ -244,9 +244,8 @@ describe("자동 매매 평가액: 실제 계좌와 전략 계산 구분", () =>
     expect(r.accountTotal).toBe(12_345_000);
     expect(r.accountPnl).toBe(345_000);
     const text = formatReport(r);
-    expect(text).toContain("계좌 평가액 12,345,000원 (예수금 2,345,000원 · 주식 10,000,000원)");
-    expect(text).toContain("전략 계산 평가액(가상");
-    expect(text.indexOf("계좌 평가액")).toBeLessThan(text.indexOf("전략 계산 평가액"));
+    expect(text).toContain("평가액 12,345,000원 (+345,000원)");
+    expect(text).not.toContain("가상");
     expect(r.warnings.some((w) => w.includes("미국 잔고를 읽지 못했습니다"))).toBe(true);
   });
 });

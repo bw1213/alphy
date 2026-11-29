@@ -21,7 +21,6 @@ import { loadAccounts } from "../manual/store";
 import { KIS_ID, kisViewOf, loadHistory, refreshHistory, saveHistory, withKisView, type KisRaw, type KisView } from "../manual/value";
 import { hasKisAccount, kisReader } from "../manual/kis";
 import { clockOf, isMixed, krSession, planMarket, planMarkets, US_SESSION, type Market, type Session } from "./session";
-import { withCode } from "../strategies/universe";
 import { sessionOn } from "./calendar";
 import { addDays, detectLateOpen, krTradingStarted, refreshKrCalendar, tradingDay } from "../market/holidays";
 
@@ -112,28 +111,14 @@ export async function morningFor(u: User, now: number, e: Env = process.env, mar
   if ((d.phase === "placed" || d.phase === "buying") && k.hm >= ses.followFrom && (k.hm >= cutoff || now - (d.lastCheck ?? 0) >= FOLLOW_MS)) {
     // 장이 아직 안 열렸으면 미체결 취소를 미룸
     if (market === "KR" && k.hm >= cutoff && k.hm < "12:00" && (await krTradingStarted(e, { now })) === false) return;
-    const before = new Map(d.items.map((it, i) => [i, it.filledQty]));
     d = await morningFollow(d, brokerFor(u, e, market, acct), now, cutoff, limitsFor(u, e, acct));
     saveDay(d, u.id, e, acct);
-    const fills = fillMessages(d, before);
-    if (fills) await notifyAcct(u, acct, fills, e);
   }
   if ((d.phase === "done" || d.phase === "stopped") && !d.notified && d.items.length) {
     d.notified = true;
     saveDay(d, u.id, e, acct);
     await notifyAcct(u, acct, formatDay(d, true), e);
   }
-}
-
-export function fillMessages(d: MorningDay, before: Map<number, number>): string {
-  const lines: string[] = [];
-  d.items.forEach((it, i) => {
-    const prev = before.get(i) ?? 0;
-    if (it.filledQty <= prev) return;
-    const px = d.market === "US" ? `$${it.avgPrice.toFixed(2)}` : `${Math.round(it.avgPrice).toLocaleString("ko-KR")}원`;
-    lines.push(`- ${it.side === "buy" ? "매수" : "매도"} ${withCode(it.name, it.ticker)} ${it.filledQty - prev}주 체결 (누적 ${it.filledQty}/${it.qty}주, 평균 ${px})`);
-  });
-  return lines.length ? [`[알피] ${d.date} 체결 · ${d.label} (${d.env === "real" ? "실전" : "모의투자"})`, ...lines].join("\n") : "";
 }
 
 let morningRunning = false;
@@ -323,7 +308,7 @@ export async function tick(now = Date.now(), e: Env = process.env): Promise<void
         for (const [id, r] of Object.entries(m.reports)) if (r.status === "ok") strategy[id] = r.equity;
         if (m.ok + m.fail) console.log(`[manual] ${k.date} 저녁 계산 ${u.id}: ${m.ok + m.fail}개 계좌 (실패 ${m.fail})`);
       } catch (err) { fail++; console.error(`[manual] ${u.id} 저녁 계산 오류: ${(err as Error).message}`); }
-      try { await notifyMany(u.id, parts, parts.length > 1 ? `저녁 계산 ${k.date} · 계좌 ${parts.length}개` : "", e); }
+      try { await notifyMany(u.id, parts, "", e); }
       catch (err) { console.error(`[auto] ${u.id} 텔레그램 알림 실패: ${(err as Error).message}`); }
       try {
         const kis = kisReaders(user, e);
