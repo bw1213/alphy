@@ -105,7 +105,7 @@ describe("현금·금리 ETF만 있을 때 매일 계산 (ctx.state.flatDaily)",
   const strat = (flat: boolean, calls: string[]) => (ctx: any) => {
     ctx.state.flatDaily = flat;
     calls.push(ctx.date);
-    return ctx.date >= "2020-05-12" ? { A: 1 } : {};
+    return (ctx.date >= "2020-05-12" ? { A: 1 } : {}) as Record<string, number>;
   };
   const go = (flat: boolean, calls: string[]) => runBacktest({
     data: { A: walk(0.001, 0.01) }, strategy: strat(flat, calls),
