@@ -183,6 +183,7 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.canary 0보다 크면: 모멘텀이 0보다 큰 종목이 전체의 p.canary% 미만일 때 주식 몫을 p.cut% 로 줄임
 // p.volT  0보다 크면: 고른 비중의 최근 p.volDays일(기본 60) 변동성이 연 p.volT% 를 넘으면 그만큼 줄임
 // p.ens   1 = 설정 하나 대신 네 가지(모멘텀 재는 법 0·2 × 보유 종목 수 topK·topK-1)로 각각 고른 비중의 평균 (p.lb 는 안 씀)
+// p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
 const R = (t, n, skip = 0) => ctx.ret(t, n, skip);
 const score = (t, lb) => {
   const a = [R(t, 21), R(t, 63), R(t, 126), R(t, 252)];
@@ -195,8 +196,16 @@ const score = (t, lb) => {
   return Number.isFinite(m) ? m * 100 : NaN;
 };
 const vol = (t) => ctx.volatility(t, 60);
+const parks = p.park === 1 ? ctx.tickers.filter((t) => ctx.close(t) > 0 && Number.isFinite(vol(t)) && vol(t) * Math.sqrt(252) < 0.03) : [];
+const park = parks.sort((a, b) => vol(a) - vol(b))[0] ?? null;
+const parkRest = (w) => {
+  if (!park) return w;
+  const rest = 1 - Object.values(w).reduce((a, b) => a + b, 0);
+  if (rest > 0.01) { w[park] = (w[park] ?? 0) + rest; ctx.notes[park] = \`남는 현금 \${(rest * 100).toFixed(0)}%\`; }
+  return w;
+};
 const one = (lb, K) => {
-  const ok = ctx.tickers.filter((t) => ctx.close(t) > 0 && Number.isFinite(score(t, lb)));
+  const ok = ctx.tickers.filter((t) => t !== park && ctx.close(t) > 0 && Number.isFinite(score(t, lb)));
   const w = {};
   if (!ok.length) return { w, ranked: [], picks: [], scale: 1, safe: null };
   const ranked = [...ok].sort((a, b) => score(b, lb) - score(a, lb));
@@ -237,14 +246,14 @@ if (p.ens === 1) {
   for (const r of runs) for (const t of Object.keys(r.w)) w[t] = (w[t] ?? 0) + r.w[t] / runs.length;
   for (const t of Object.keys(w)) ctx.notes[t] = \`여러 설정 평균 \${(w[t] * 100).toFixed(0)}% (\${runs.filter((r) => r.w[t]).length}/\${runs.length}개 설정에서 고름)\`;
   for (const t of ctx.held()) if (!w[t]) ctx.notes[t] = "어느 설정에서도 고르지 않음";
-  return w;
+  return parkRest(w);
 }
 const { w, ranked, picks, scale, safe } = one(p.lb, p.topK);
-if (!ranked.length) return {};
+if (!ranked.length) return parkRest({});
 for (const t of picks) ctx.notes[t] = \`모멘텀 \${score(t, p.lb).toFixed(1)}% (\${ranked.indexOf(t) + 1}위)\${scale < 1 ? \` · 비중 \${(scale * 100).toFixed(0)}%로 줄임\` : ""}\`;
 if (safe) ctx.notes[safe.t] = \`피난처(가장 덜 출렁임) \${(safe.rest * 100).toFixed(0)}%\`;
 for (const t of ctx.held()) if (!w[t]) ctx.notes[t] = Number.isFinite(score(t, p.lb)) && score(t, p.lb) <= p.minMom ? \`모멘텀 \${score(t, p.lb).toFixed(1)}% → 현금\` : \`상위 \${p.topK}에서 빠짐\`;
-return w;`;
+return parkRest(w);`;
 
 const trendParityCode = `// 추세 + 위험 균형: 매달 말, 각 종목을 덜 출렁이는 만큼 더 많이(60일 변동성의 역수) 나눠 담되,
 // p.ma 일선 아래이거나 3개월 수익률이 0 이하인 종목은 빼고 그 몫은 현금.
@@ -421,6 +430,7 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "volT", label: "변동성 목표(연 %, 0 = 끔)", default: 0, min: 0, max: 200, step: 5 },
       { key: "volDays", label: "변동성 목표에 쓰는 기간(일)", default: 60, min: 20, max: 250, step: 5 },
       { key: "ens", label: "여러 설정 평균(0 끔, 1 켬: 재는 법 0·2 × 종목 수 N·N-1)", default: 0, min: 0, max: 1 },
+      { key: "park", label: "남는 현금을 금리 ETF에(1 = 켬, 연 변동성 3% 미만 종목은 후보에서 빠짐)", default: 0, min: 0, max: 1, step: 1 },
     ],
     rebalance: "M", stopLoss: null, takeProfit: null,
     warmup: () => 253,

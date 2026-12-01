@@ -83,6 +83,16 @@ describe("모멘텀 회전 (조절 많은 버전)", () => {
     const p = { ...defaults("rotation_plus"), topK: 1, volT: 20 };
     expect(sum(run("rotation_plus", d, { ...p, volDays: 120 }))).toBeLessThan(sum(run("rotation_plus", d, p)) - 0.2);
   });
+  it("남는 현금을 금리 ETF에: 금리 ETF는 후보에서 빠지고 남는 몫을 모두 받음", () => {
+    const d = { UP: walk(0.003, 0.01), CASH: walk(0.0001, 0), DOWN: walk(-0.002, 0.01) };
+    const p = { ...defaults("rotation_plus"), topK: 2 };
+    expect(firstBuys(run("rotation_plus", d, p)).CASH).toBeCloseTo(0.5, 1);
+    const w = firstBuys(run("rotation_plus", d, { ...p, park: 1 }));
+    expect(w.UP).toBeCloseTo(0.5, 1);
+    expect(w.CASH).toBeCloseTo(0.5, 1);
+    const all = firstBuys(run("rotation_plus", { CASH: walk(0.0001, 0), DOWN: walk(-0.002, 0.01) }, { ...p, park: 1 }));
+    expect(all.CASH).toBeCloseTo(1, 1);
+  });
   it("여러 설정 평균: 종목 수 N·N-1 로 고른 비중의 평균", () => {
     const w = firstBuys(run("rotation_plus", data(), { ...defaults("rotation_plus"), topK: 2, ens: 1 }));
     expect(w.A).toBeCloseTo(0.75, 1);
