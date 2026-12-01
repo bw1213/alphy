@@ -11,7 +11,8 @@ import type { AutoOrder } from "@/lib/auto/evening";
 import type { ManualPosition, ManualTrade } from "@/lib/manual/store";
 import type { KisView, PriceBook, Snapshot } from "@/lib/manual/value";
 import type { Fill } from "@/lib/accounts/fills";
-import { accountReturns, combinedReturns, since, type Flow, type ReturnPoint } from "@/lib/manual/returns";
+import { accountReturns, annualized, combinedReturns, indexMoney, indexReturns, maxDrawdown, moneySummary, since, type Flow, type ReturnPoint } from "@/lib/manual/returns";
+import type { IndexBars } from "@/lib/engine/metrics";
 import { withCode } from "@/lib/strategies/universe";
 import Info from "@/components/Info";
 import AppNav from "@/components/AppNav";
@@ -228,14 +229,41 @@ export default function DashboardPage() {
     d.setUTCMonth(d.getUTCMonth() - (range === "1M" ? 1 : range === "3M" ? 3 : 12));
     return d.toISOString().slice(0, 10);
   }, [st, range]);
+  const firstDate = useMemo(() => (st ? Object.values(st.points).flatMap((l) => l.map((p) => p.date)).sort()[0] ?? "" : ""), [st]);
+  const [idx, setIdx] = useState<IndexBars[] | null>(null);
+  const [idxErr, setIdxErr] = useState("");
+  useEffect(() => {
+    if (!firstDate) return;
+    let gone = false;
+    setIdxErr("");
+    fetchJob(`/api/dashboard/indices?start=${firstDate}`, { cache: "no-store" }, undefined, undefined, 60, 2000, "지수 받기")
+      .then((r: any) => { if (gone) return; setIdx(r?.indices ?? []); if (!r?.indices?.length) setIdxErr("비교 지수를 받지 못했습니다."); })
+      .catch((e) => { if (!gone) { setIdx([]); setIdxErr((e as Error).message); } });
+    return () => { gone = true; };
+  }, [firstDate]);
+  const shown = useMemo(() => (fromDate ? since(combined, fromDate) : combined), [combined, fromDate]);
+  const idxStyle: Record<string, { color: string; dash: string }> = { sp500: { color: c.s[6], dash: "6 4" }, kospi: { color: c.s[5], dash: "2 3" } };
+  const idxRets = useMemo(() => (idx ?? []).map((x) => ({ key: x.key, name: x.name, rets: indexReturns(shown, x.bars), bars: x.bars })), [idx, shown]);
+  const compareRows = useMemo(() => {
+    if (shown.length < 2) return [];
+    const mine = { key: "_all", name: accts.length > 1 ? "내 계좌 합계" : accts[0]?.name ?? "내 계좌", ret: shown.at(-1)!.ret, cagr: annualized(shown), mdd: maxDrawdown(shown), profit: moneySummary(shown)?.profit ?? null };
+    const rows = idxRets.map((x) => {
+      const r = x.rets.at(-1);
+      if (r == null || x.rets[0] == null) return null;
+      const list = shown.map((p, i) => ({ ...p, ret: x.rets[i] ?? 0 }));
+      return { key: x.key, name: x.name, ret: r, cagr: annualized(list), mdd: maxDrawdown(list), profit: indexMoney(shown, x.bars)?.profit ?? null };
+    }).filter((x) => x != null);
+    return [mine, ...rows];
+  }, [shown, idxRets, accts]);
   const retChart = useMemo(() => {
     const cut = (l: ReturnPoint[]) => (fromDate ? since(l, fromDate) : l);
     const rows = new Map<string, Record<string, number | string>>();
     const put = (key: string, l: ReturnPoint[]) => { for (const p of cut(l)) { const r = rows.get(p.date) ?? { date: p.date }; r[key] = p.ret; rows.set(p.date, r); } };
     put("_all", combined);
     if (accts.length > 1) for (const a of accts) put(a.id, rets[a.id] ?? []);
+    for (const x of idxRets) shown.forEach((p, i) => { const v = x.rets[i]; if (v != null) rows.get(p.date)![x.key] = v; });
     return [...rows.values()].sort((x, y) => String(x.date).localeCompare(String(y.date)));
-  }, [combined, rets, accts, fromDate]);
+  }, [combined, rets, accts, fromDate, idxRets, shown]);
   const lastRet = combined.at(-1);
   const retColor = (v: number) => (v >= 0 ? "var(--bad)" : "var(--accent)");
 
@@ -349,7 +377,7 @@ export default function DashboardPage() {
 
             <div className="card">
               <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>누적 수익률
-                <Info>입금·출금 효과를 뺀 수익률입니다. 기간을 바꾸면 그 기간 첫날을 0%로 다시 맞춥니다.</Info>
+                <Info>입금·출금 효과를 뺀 수익률입니다. 기간을 바꾸면 그 기간 첫날을 0%로 다시 맞춥니다. 점선은 같은 날을 0%로 맞춘 S&amp;P 500(원화 환산)과 KOSPI입니다. 지수는 배당을 뺀 가격 지수라 배당을 받는 계좌보다 조금 낮게 나옵니다. 표의 &quot;같은 입출금이면 손익&quot;은 첫 평가액과 그 뒤 입금·출금을 같은 날 같은 금액으로 지수에 넣고 뺐다면 얻었을 손익입니다.</Info>
                 <span role="group" aria-label="기간" style={{ marginLeft: "auto", display: "flex", gap: 4, fontWeight: 400 }}>
                   {(["1M", "3M", "1Y", "ALL"] as const).map((r) => (
                     <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}
@@ -362,7 +390,10 @@ export default function DashboardPage() {
               <div className="legend">
                 <span><i style={{ background: "var(--text)", height: 3, width: 14, borderRadius: 2 }} />{accts.length > 1 ? "고른 계좌 합계" : accts[0]?.name}</span>
                 {accts.length > 1 && accts.map((a) => <span key={a.id}><i style={{ background: c.s[a.slot], height: 8, width: 8, borderRadius: 2 }} />{a.name}</span>)}
+                {idxRets.map((x) => <span key={x.key}><i style={{ height: 0, width: 14, borderTop: `2px dashed ${idxStyle[x.key]?.color ?? c.t3}`, background: "none" }} />{x.name}</span>)}
+                {!idx && firstDate && <span className="help" style={{ margin: 0 }}>지수 받는 중…</span>}
               </div>
+              {idxErr && <p className="help" style={{ margin: 0 }}>※ {idxErr}</p>}
               {retChart.length < 2 ? <p className="help">기록이 쌓이면 그려집니다.</p> : (
                 <div style={{ height: 280 }}>
                   <ResponsiveContainer>
@@ -375,10 +406,27 @@ export default function DashboardPage() {
                       {accts.length > 1 && accts.map((a) => (
                         <Line key={a.id} dataKey={a.id} name={a.name} stroke={c.s[a.slot]} strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
                       ))}
+                      {idxRets.map((x) => (
+                        <Line key={x.key} dataKey={x.key} name={x.name} stroke={idxStyle[x.key]?.color ?? c.t3} strokeWidth={1.5} strokeDasharray={idxStyle[x.key]?.dash ?? "4 3"} dot={false} connectNulls isAnimationActive={false} />
+                      ))}
                       <Line dataKey="_all" name={accts.length > 1 ? "합계" : accts[0]?.name} stroke={c.t2} strokeWidth={2.5} dot={retChart.length < 3 ? { r: 4 } : false} connectNulls isAnimationActive={false} />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
+              )}
+              {compareRows.length > 1 && (
+                <div className="tablewrap" style={{ marginTop: 8 }}><table>
+                  <thead><tr><th>{shown[0].date} ~ {shown.at(-1)!.date}</th><th style={{ textAlign: "right" }}>누적</th>{compareRows[0].cagr != null && <th style={{ textAlign: "right" }}>연평균</th>}<th style={{ textAlign: "right" }}>최대 낙폭</th><th style={{ textAlign: "right" }}>같은 입출금이면 손익</th></tr></thead>
+                  <tbody>{compareRows.map((r) => (
+                    <tr key={r.key} style={r.key === "_all" ? { fontWeight: 600 } : undefined}>
+                      <td>{r.name}{r.key !== "_all" && compareRows[0].ret - r.ret !== 0 && <span className="help" style={{ marginLeft: 6, color: retColor(compareRows[0].ret - r.ret) }}>{compareRows[0].ret - r.ret > 0 ? "내가 " : "지수가 "}{Math.abs(compareRows[0].ret - r.ret).toFixed(1)}%p 앞섬</span>}</td>
+                      <td style={{ textAlign: "right", color: retColor(r.ret) }}>{pct(r.ret)}</td>
+                      {compareRows[0].cagr != null && <td style={{ textAlign: "right" }}>{r.cagr != null ? pct(r.cagr) : "–"}</td>}
+                      <td style={{ textAlign: "right" }}>{r.mdd.toFixed(1)}%</td>
+                      <td style={{ textAlign: "right", color: r.profit != null ? retColor(r.profit) : undefined }}>{r.profit != null ? signed(r.profit) : "–"}</td>
+                    </tr>
+                  ))}</tbody>
+                </table></div>
               )}
             </div>
 
