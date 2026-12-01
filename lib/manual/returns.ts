@@ -149,3 +149,38 @@ export function maxDrawdown(list: ReturnPoint[]): number {
   for (const p of list) { const g = 1 + p.ret / 100; peak = Math.max(peak, g); mdd = Math.min(mdd, g / peak - 1); }
   return mdd * 100;
 }
+
+export interface IndexClose { date: string; close: number }
+
+function closeOn(bars: IndexClose[], date: string): number | null {
+  let lo = 0, hi = bars.length - 1, ans = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (bars[m].date <= date) { ans = m; lo = m + 1; } else hi = m - 1; }
+  return ans >= 0 ? bars[ans].close : null;
+}
+
+/** 지수를 계좌 기록 날짜에 맞춘 누적 수익률(%). 첫 기록일(또는 직전 거래일) 종가가 0%. 그 전 시세가 없으면 null */
+export function indexReturns(list: { date: string }[], bars: IndexClose[]): (number | null)[] {
+  const base = list.length ? closeOn(bars, list[0].date) : null;
+  return list.map((p) => {
+    const v = closeOn(bars, p.date);
+    return base && v != null ? (v / base - 1) * 100 : null;
+  });
+}
+
+/** 같은 날 같은 금액(첫 평가액 + 입출금)을 지수에 넣고 뺐다면 지금 평가액·손익 */
+export function indexMoney(list: ReturnPoint[], bars: IndexClose[]): { value: number; profit: number } | null {
+  const sum = moneySummary(list);
+  if (!sum || list.length < 2) return null;
+  const px0 = closeOn(bars, list[0].date);
+  const pxEnd = closeOn(bars, list.at(-1)!.date);
+  if (!px0 || !pxEnd) return null;
+  let units = list[0].total / px0;
+  for (const p of list.slice(1)) {
+    if (!p.flow) continue;
+    const px = closeOn(bars, p.date);
+    if (!px) return null;
+    units += p.flow / px;
+  }
+  const value = units * pxEnd;
+  return { value, profit: value - sum.invested };
+}
