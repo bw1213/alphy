@@ -184,7 +184,9 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.volT  0보다 크면: 고른 비중의 최근 p.volDays일(기본 60) 변동성이 연 p.volT% 를 넘으면 그만큼 줄임
 // p.dvol  1 = 변동성을 평균보다 떨어진 날만으로 계산(하락 변동성, 전체 변동성과 같은 크기로 맞춤)
 // p.ens   1 = 설정 하나 대신 네 가지(모멘텀 재는 법 0·2 × 보유 종목 수 topK·topK-1)로 각각 고른 비중의 평균 (p.lb 는 안 씀)
+// p.flatDaily 1 = 현금만 있거나 금리 ETF만 들고 있으면 월말까지 기다리지 않고 매일 다시 계산 (종목을 사면 다시 월말에만)
 // p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
+ctx.state.flatDaily = p.flatDaily === 1;
 const R = (t, n, skip = 0) => ctx.ret(t, n, skip);
 const score = (t, lb) => {
   const a = [R(t, 21), R(t, 63), R(t, 126), R(t, 252)];
@@ -434,6 +436,7 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "volDays", label: "변동성 목표에 쓰는 기간(일)", default: 60, min: 20, max: 250, step: 5 },
       { key: "dvol", label: "하락 변동성만 보기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
       { key: "ens", label: "여러 설정 평균(0 끔, 1 켬: 재는 법 0·2 × 종목 수 N·N-1)", default: 0, min: 0, max: 1 },
+      { key: "flatDaily", label: "현금·금리 ETF만 있을 땐 매일 계산(1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
       { key: "park", label: "남는 현금을 금리 ETF에(1 = 켬, 연 변동성 3% 미만 종목은 후보에서 빠짐)", default: 0, min: 0, max: 1, step: 1 },
     ],
     rebalance: "M", stopLoss: null, takeProfit: null,

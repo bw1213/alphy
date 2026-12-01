@@ -100,3 +100,26 @@ describe("모멘텀 회전 (조절 많은 버전)", () => {
     expect(w.C).toBeUndefined();
   });
 });
+
+describe("현금·금리 ETF만 있을 때 매일 계산 (ctx.state.flatDaily)", () => {
+  const strat = (flat: boolean, calls: string[]) => (ctx: any) => {
+    ctx.state.flatDaily = flat;
+    calls.push(ctx.date);
+    return ctx.date >= "2020-05-12" ? { A: 1 } : {};
+  };
+  const go = (flat: boolean, calls: string[]) => runBacktest({
+    data: { A: walk(0.001, 0.01) }, strategy: strat(flat, calls),
+    settings: { rebalance: "M", stopLoss: null, takeProfit: null, rebalanceBand: 0.02, warmup: 61 },
+    costs: { commission: 0, slippage: 0, sellTax: 0 }, initialCash: 1e8,
+  });
+  it("꺼져 있으면 월말까지 기다림", () => {
+    expect(go(false, []).trades[0].date).toBe("2020-06-01");
+  });
+  it("켜면 현금인 동안 매일 계산해 다음 날 바로 사고, 산 뒤엔 다시 월말에만", () => {
+    const calls: string[] = [];
+    const res = go(true, calls);
+    expect(res.trades[0].date).toBe("2020-05-13");
+    const after = calls.filter((d) => d > "2020-05-13" && d < "2020-07-01");
+    expect(after).toEqual(["2020-05-29", "2020-06-30"]);
+  });
+});
