@@ -82,6 +82,13 @@ const limitsFor = (u: User, e: Env, acct: string): MorningLimits => ({
   addUsage: (a) => { addUsage(a, e, Date.now(), u.id, acct); },
 });
 
+export const START_TRIES = 4;
+const START_RETRY_MS = 60_000;
+
+/** 시작 단계(잔고 조회 등)에서 실패한 날은 주문 전이라 잠시 뒤 다시 시작 */
+export const startRetryDue = (d: MorningDay | null, now: number): boolean =>
+  d?.phase === "skipped" && !!d.startTries && d.startTries < START_TRIES && now - (d.lastCheck ?? 0) >= START_RETRY_MS;
+
 export async function morningFor(u: User, now: number, e: Env = process.env, market: Market = "KR", acct: string = KIS_ID): Promise<void> {
   const k = clockOf(market, now);
   if (!isWeekday(k)) return;
@@ -90,21 +97,30 @@ export async function morningFor(u: User, now: number, e: Env = process.env, mar
   if (k.hm < ses.orderAt || k.hm > ses.close) return;
   const mk = market === "US" ? { market } : {};
   let d = loadDay(k.date, u.id, e, market, acct);
-  if (!d) {
+  if (!d || startRetryDue(d, now)) {
     if (k.hm >= cutoff) return;
     const plan = loadPlan(u.id, e, acct);
     if (!plan || !plan.enabled) return;
     const b = brokerFor(u, e, market, acct);
+    const tries = (d?.startTries ?? 0) + 1;
+    const prevLog = d?.log ?? [];
     // 먼저 "시작함"을 적어 두어 같은 날 두 번 주문하지 않게
-    saveDay({ date: k.date, label: plan.label, env: b.env, ...mk, phase: "placed", items: [], log: [`${k.hm} 시작`] }, u.id, e, acct);
+    saveDay({ date: k.date, label: plan.label, env: b.env, ...mk, phase: "placed", items: [], log: [...prevLog, `${k.hm} 시작`] }, u.id, e, acct);
+    let failed = false;
     try { d = await morningStart(plan, loadLog(u.id, e, acct), b, now, limitsFor(u, e, acct), market, Object.values(loadDays(u.id, e, acct))); }
-    catch (err) { d = { date: k.date, label: plan.label, env: b.env, ...mk, phase: "skipped", items: [], reason: `시작 실패: ${(err as Error).message}`, log: [`${k.hm} 시작 실패: ${(err as Error).message}`] }; }
+    catch (err) {
+      failed = true;
+      const msg = `시작 실패: ${(err as Error).message}`;
+      d = { date: k.date, label: plan.label, env: b.env, ...mk, phase: "skipped", items: [], reason: msg, startTries: tries, lastCheck: now, log: [...prevLog, `${k.hm} ${msg}`] };
+    }
+    if (prevLog.length && !failed) d.log = [...prevLog, ...d.log];
     saveDay(d, u.id, e, acct);
-    if (d.items.some((x) => x.orderNo) || (d.phase === "skipped" && !/꺼져/.test(d.reason ?? "") && d.reason !== HOLIDAY)) {
+    const willRetry = failed && tries < START_TRIES && minutesAfter(k.hm, 1) < cutoff;
+    if (!willRetry && (d.items.some((x) => x.orderNo) || (d.phase === "skipped" && !/꺼져/.test(d.reason ?? "") && d.reason !== HOLIDAY))) {
       await notifyAcct(u, acct, formatDay(d, false), e);
     }
-    if (d.phase === "done" || d.phase === "skipped") { d.notified = true; saveDay(d, u.id, e, acct); }
-    console.log(`[auto] ${k.date} 아침 주문 ${u.id}/${acct}: ${d.phase} ${d.items.length}건 ${d.reason ?? ""}`);
+    if (!willRetry && (d.phase === "done" || d.phase === "skipped")) { d.notified = true; saveDay(d, u.id, e, acct); }
+    console.log(`[auto] ${k.date} 아침 주문 ${u.id}/${acct}: ${d.phase} ${d.items.length}건 ${d.reason ?? ""}${willRetry ? ` (${tries}번째, 다시 시도)` : ""}`);
     return;
   }
   if ((d.market ?? "KR") !== market) return;

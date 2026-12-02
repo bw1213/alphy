@@ -1,8 +1,8 @@
 /**
  * KIS REST 클라이언트 (서버 전용).
  * - 접근토큰: 하루(24h) 유효, 1분에 1회만 발급 가능 → 메모리 + .cache/kis/ 파일에 저장해 재사용
- * - 호출 간격 제한(실전 20건/초, 모의 2건/초) → 환경별 직렬 대기열
- * - "초당 거래건수 초과"(EGW00201)는 잠시 쉬고 재시도, 토큰 만료(EGW00123)는 재발급 후 1회 재시도
+ * - 호출 간격 제한(실전 20건/초, 모의 2건/초) → 앱키별 직렬 대기열, 같은 계좌는 앱키가 달라도 한 줄로
+ * - "초당 거래건수 초과"(EGW00201·EGW00215)는 점점 길게 쉬며 재시도, 토큰 만료(EGW00123)는 재발급 후 1회 재시도
  */
 import { createHash } from "crypto";
 import { promises as fs } from "fs";
@@ -34,23 +34,51 @@ export interface KisClientOptions {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   minIntervalMs?: number;
+  accountIntervalMs?: number;
 }
 
-const RATE_LIMIT = "EGW00201";
+const RATE_LIMIT = new Set(["EGW00201", "EGW00215"]);
+const RATE_RETRIES = 6;
+const ACCOUNT_INTERVAL_MS: Record<KisEnv, number> = { real: 250, mock: 520 };
 const TOKEN_EXPIRED = new Set(["EGW00123", "EGW00121"]);
 
 const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+class Lane {
+  private queue: Promise<unknown> = Promise.resolve();
+  private last = 0;
+  constructor(private readonly interval: number) {}
+
+  run<T>(fn: () => Promise<T>, sleep: (ms: number) => Promise<void>, now: () => number): Promise<T> {
+    const go = this.queue.then(async () => {
+      const wait = this.last + this.interval - now();
+      if (wait > 0) await sleep(wait);
+      this.last = now();
+      return fn();
+    });
+    this.queue = go.catch(() => undefined);
+    return go;
+  }
+
+  hold(until: number) { this.last = Math.max(this.last, until - this.interval); }
+}
+
+const accountLanes = new Map<string, Lane>();
+const accountLane = (key: string, interval: number) => {
+  let l = accountLanes.get(key);
+  if (!l) { l = new Lane(interval); accountLanes.set(key, l); }
+  return l;
+};
+
 export class KisClient {
   private token: Token | null = null;
   private tokenPromise: Promise<string> | null = null;
-  private queue: Promise<unknown> = Promise.resolve();
-  private lastCall = 0;
+  private readonly lane: Lane;
+  private readonly accountInterval: number;
   private readonly f: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly now: () => number;
   private readonly cacheDir: string | null;
-  private readonly minInterval: number;
   readonly base: string;
 
   constructor(readonly cred: KisCredentials, opt: KisClientOptions = {}) {
@@ -58,7 +86,8 @@ export class KisClient {
     this.sleep = opt.sleep ?? realSleep;
     this.now = opt.now ?? Date.now;
     this.cacheDir = opt.cacheDir === undefined ? path.join(process.cwd(), ".cache", "kis") : opt.cacheDir;
-    this.minInterval = opt.minIntervalMs ?? KIS_MIN_INTERVAL_MS[cred.env];
+    this.lane = new Lane(opt.minIntervalMs ?? KIS_MIN_INTERVAL_MS[cred.env]);
+    this.accountInterval = opt.accountIntervalMs ?? ACCOUNT_INTERVAL_MS[cred.env];
     this.base = KIS_BASE_URL[cred.env];
   }
 
@@ -110,16 +139,10 @@ export class KisClient {
     try { return await this.tokenPromise; } finally { this.tokenPromise = null; }
   }
 
-  /** 호출 간격을 지키도록 직렬화 */
-  private throttle<T>(fn: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(async () => {
-      const wait = this.lastCall + this.minInterval - this.now();
-      if (wait > 0) await this.sleep(wait);
-      this.lastCall = this.now();
-      return fn();
-    });
-    this.queue = run.catch(() => undefined);
-    return run;
+  private throttle<T>(account: string | undefined, fn: () => Promise<T>): Promise<T> {
+    const app = () => this.lane.run(fn, this.sleep, this.now);
+    if (!account) return app();
+    return accountLane(`${this.env}:${account}`, this.accountInterval).run(app, this.sleep, this.now);
   }
 
   async call<T extends KisResponse = KisResponse>(opts: {
@@ -131,11 +154,13 @@ export class KisClient {
     trCont?: string;
   }): Promise<KisCallResult<T>> {
     let retriedToken = false;
+    const p = opts.query ?? opts.body ?? {};
+    const account = p.CANO ? `${p.CANO}-${p.ACNT_PRDT_CD ?? ""}` : undefined;
     for (let attempt = 0; ; attempt++) {
       const token = await this.getToken();
       const url = new URL(this.base + opts.path);
       for (const [k, v] of Object.entries(opts.query ?? {})) url.searchParams.set(k, v);
-      const res = await this.throttle(() => this.f(url.toString(), {
+      const res = await this.throttle(account, () => this.f(url.toString(), {
         method: opts.method,
         headers: {
           "content-type": "application/json; charset=utf-8",
@@ -151,7 +176,12 @@ export class KisClient {
       }));
       const body = (await res.json().catch(() => ({}))) as T;
       const code = String(body.msg_cd ?? "");
-      if (code === RATE_LIMIT && attempt < 5) { await this.sleep(1000 * (attempt + 1)); continue; }
+      if (RATE_LIMIT.has(code) && attempt < RATE_RETRIES) {
+        const wait = Math.min(500 * 2 ** attempt, 4000) + Math.floor(Math.random() * 200);
+        this.lane.hold(this.now() + wait);
+        if (account) accountLane(`${this.env}:${account}`, this.accountInterval).hold(this.now() + wait);
+        continue;
+      }
       if (TOKEN_EXPIRED.has(code) && !retriedToken) { retriedToken = true; await this.getToken(true); continue; }
       if (!res.ok || (body.rt_cd !== undefined && body.rt_cd !== "0")) {
         throw new KisError(`${opts.trId}: ${body.msg1?.trim() || `HTTP ${res.status}`}${code ? ` (${code})` : ""}`, code, res.status);

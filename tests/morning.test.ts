@@ -142,3 +142,18 @@ describe("한국·미국 기록 저장 이름", () => {
     expect(dayKey("2026-11-17", "US")).toBe("2026-11-17:US");
   });
 });
+
+describe("시작 실패 다시 하기", async () => {
+  const { startRetryDue, START_TRIES } = await import("@/lib/auto/scheduler");
+  const base = { date: "2026-12-03", label: "x", phase: "skipped" as const, items: [], log: [], reason: "시작 실패: EGW00215" };
+  it("시작 단계 실패는 1분 뒤 다시, 횟수를 넘으면 그만", () => {
+    expect(startRetryDue({ ...base, startTries: 1, lastCheck: 0 }, 30_000)).toBe(false);
+    expect(startRetryDue({ ...base, startTries: 1, lastCheck: 0 }, 60_000)).toBe(true);
+    expect(startRetryDue({ ...base, startTries: START_TRIES, lastCheck: 0 }, 600_000)).toBe(false);
+  });
+  it("휴장·실전 미확인 같은 건너뛰기나 이미 주문한 날은 다시 하지 않음", () => {
+    expect(startRetryDue({ ...base, reason: "오늘은 휴장일입니다." }, 600_000)).toBe(false);
+    expect(startRetryDue({ ...base, phase: "placed", startTries: 1, lastCheck: 0 }, 600_000)).toBe(false);
+    expect(startRetryDue(null, 600_000)).toBe(false);
+  });
+});
