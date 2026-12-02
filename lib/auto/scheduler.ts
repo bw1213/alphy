@@ -18,7 +18,7 @@ import { loadLog } from "./store";
 import { intradayCheck, intradayStart, loadIntradayDay, saveIntradayDay } from "./intraday";
 import { formatManual, manualEveningFor } from "../manual/evening";
 import { loadAccounts } from "../manual/store";
-import { KIS_ID, kisViewOf, loadHistory, refreshHistory, saveHistory, withKisView, type KisRaw, type KisView } from "../manual/value";
+import { KIS_ID, kisViewOf, loadHistory, refreshHistory, saveHistory, storeKisView, type KisRaw, type KisView } from "../manual/value";
 import { hasKisAccount, kisReader } from "../manual/kis";
 import { clockOf, isMixed, krSession, planMarket, planMarkets, US_SESSION, type Market, type Session } from "./session";
 import { sessionOn } from "./calendar";
@@ -256,7 +256,7 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
   const flow = flowsAfter(perf.base, loadHistory(u.id, e).flows?.[acct] ?? []);
   const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: autoLimitFor(u.id, e).maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished });
   appendLog(r, u.id, e, acct);
-  if (seen) { try { saveHistory(withKisView(loadHistory(u.id, e), acct, seen), u.id, e); } catch { } }
+  if (seen) { try { saveHistory(storeKisView(loadHistory(u.id, e), acct, seen), u.id, e); } catch { } }
   if (r.status === "ok" && r.equity != null) {
     try { savePerf(addPoint(perf, { date: r.runDate, total: r.accountTotal, cash: r.accountCash, stock: r.accountStock, strategy: r.equity, flow }), u.id, e, acct); }
     catch (err) { console.error(`[auto] ${u.id}/${acct} 성과 기록 실패: ${(err as Error).message}`); }

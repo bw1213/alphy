@@ -5,7 +5,7 @@ import { loadLog, loadPlan } from "@/lib/auto/store";
 import { planMarket } from "@/lib/auto/session";
 import { namedJobs, pollJob, startJob } from "@/lib/server/jobReply";
 import { loadAccounts, loadManualLog, loadTrades } from "@/lib/manual/store";
-import { KIS_ID, deleteFlow, kisViewIn, putFlow, loadHistory, refreshHistory, setReturnStart } from "@/lib/manual/value";
+import { KIS_ID, deleteFlow, kisViewIn, putFlow, loadHistory, refreshHistory, resolvePending, setReturnStart } from "@/lib/manual/value";
 import { hasKisAccount } from "@/lib/manual/kis";
 import { kisReaders } from "@/lib/auto/scheduler";
 import { extraKisAccounts } from "@/lib/kis/userkeys";
@@ -36,6 +36,8 @@ export async function GET(req: Request) {
     ...(() => { const m = mergedHistory(user.id, h); return { points: m.points, retFlows: m.flows }; })(),
     flows: h.flows ?? {},
     starts: h.starts ?? {},
+    events: h.events ?? {},
+    pending: h.pending ?? {},
     kis: hasKisAccount(user) ? { view: h.kis ?? null, plan: plan ? { label: plan.label, budget: plan.budget, enabled: plan.enabled, market: planMarket(plan) } : null, last: pick(autoLast) } : null,
     kisId: KIS_ID,
     kisMore: extraKisAccounts(user.id).filter((a) => hasKisAccount(user, process.env, a.id)).map((a) => {
@@ -66,6 +68,7 @@ function accountOk(user: Parameters<typeof hasKisAccount>[0], id: string): boole
  * { action: "flow", accountId, date, amount, note?, id? } 입금(+)·출금(−) 기록 (id 는 고치기). 수동 계좌는 예수금에도 반영
  * { action: "deleteFlow", id }
  * { action: "retStart", accountId, date | null }   누적 수익률을 그날부터 계산 (null 은 처음부터)
+ * { action: "pending", accountId, id, as: "flow" | "income" | "ignore" }   한국투자증권 평가액 차이 확인
  */
 export async function POST(req: Request) {
   const { user, denied } = requireUser(req);
@@ -84,6 +87,14 @@ export async function POST(req: Request) {
     const id = String(body.accountId ?? "");
     if (!accountOk(user, id)) return NextResponse.json({ error: "그 계좌를 찾지 못했습니다." }, { status: 404 });
     try { return NextResponse.json({ ok: true, starts: setReturnStart(user.id, id, body.date ? String(body.date) : null) }); }
+    catch (err) { return NextResponse.json({ error: (err as Error).message }, { status: 400 }); }
+  }
+  if (body?.action === "pending") {
+    const id = String(body.accountId ?? "");
+    const as = String(body.as ?? "");
+    if (!accountOk(user, id)) return NextResponse.json({ error: "그 계좌를 찾지 못했습니다." }, { status: 404 });
+    if (as !== "flow" && as !== "income" && as !== "ignore") return NextResponse.json({ error: "알 수 없는 요청" }, { status: 400 });
+    try { return NextResponse.json({ ok: true, flow: resolvePending(user.id, id, String(body.id ?? ""), as) }); }
     catch (err) { return NextResponse.json({ error: (err as Error).message }, { status: 400 }); }
   }
   if (body?.action !== "refresh") return NextResponse.json({ error: "알 수 없는 요청" }, { status: 400 });

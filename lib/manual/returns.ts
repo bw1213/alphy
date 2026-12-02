@@ -17,6 +17,8 @@ export interface Flow {
   auto?: boolean;
   /** 수동 계좌 예수금에 더한 기록 (고치거나 지우면 예수금도 되돌림) */
   cash?: boolean;
+  /** 증권사에서 가져온 기록 (토스 거래 key, 한국투자증권 확인 "est:") */
+  src?: string;
 }
 
 export interface ValuePoint { date: string; total: number; at?: string }

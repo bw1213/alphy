@@ -6,6 +6,7 @@ import { accountReturns, annualized, maxDrawdown, moneySummary, moneyWeighted, y
 import type { Snapshot } from "@/lib/manual/value";
 import Info from "@/components/Info";
 import FlowEditor from "@/components/accounts/FlowEditor";
+import { TX_LABEL, type BrokerEvent, type PendingFlow } from "@/lib/accounts/brokerFlows";
 
 const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
@@ -19,6 +20,10 @@ export default function AccountReturn({ id, reload = 0, onChange }: { id: string
   const [start, setStart] = useState("");
   const [startForm, setStartForm] = useState<string | null>(null);
   const [startErr, setStartErr] = useState("");
+  const [events, setEvents] = useState<BrokerEvent[]>([]);
+  const [pending, setPending] = useState<PendingFlow[]>([]);
+  const [showEvents, setShowEvents] = useState(false);
+  const [pendErr, setPendErr] = useState("");
   useEffect(() => {
     if (!id) return;
     fetch("/api/dashboard", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((j) => {
@@ -27,6 +32,8 @@ export default function AccountReturn({ id, reload = 0, onChange }: { id: string
       setFlows(fl);
       setToday(j?.today ?? "");
       setStart(j?.starts?.[id] ?? "");
+      setEvents(j?.events?.[id] ?? []);
+      setPending(j?.pending?.[id] ?? []);
       setRows(accountReturns(pts, j?.retFlows?.[id] ?? fl));
     }).catch(() => setRows([]));
   }, [id, reload, mine]);
@@ -38,6 +45,13 @@ export default function AccountReturn({ id, reload = 0, onChange }: { id: string
     if (!r.ok) { setStartErr(j.error ?? "저장하지 못했습니다."); return; }
     setStartForm(null);
     setMine((k) => k + 1);
+  };
+  const resolve = async (p: PendingFlow, as: "flow" | "income" | "ignore") => {
+    setPendErr("");
+    const r = await fetch("/api/dashboard", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "pending", accountId: id, id: p.id, as }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { setPendErr(j.error ?? "저장하지 못했습니다."); return; }
+    if (onChange) await onChange(); else setMine((k) => k + 1);
   };
   const last = rows?.at(-1);
   const cagr = rows ? annualized(rows) : null;
@@ -82,7 +96,24 @@ export default function AccountReturn({ id, reload = 0, onChange }: { id: string
           <tbody><tr><td>수익률</td>{years.map((y) => <td key={y.year} title={`${y.from} ~ ${y.to}`} style={{ textAlign: "right", fontWeight: 600, color: color(y.ret) }}>{pct(y.ret)}</td>)}</tr></tbody>
         </table></div>
       )}
+      {pending.length > 0 && (
+        <div style={{ marginTop: 8, padding: 8, border: "1px solid var(--border)", borderRadius: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600 }}>확인할 돈 변화 {pending.length}건
+            <Info>한국투자증권은 입출금 내역을 API 로 주지 않아, 잔고를 읽을 때마다 시세 변화로 설명되지 않는 평가액 차이를 여기 띄웁니다. 입금·출금이면 그 버튼을 눌러 수익률에서 빼고, 배당·이자처럼 수익이면 &quot;배당·이자&quot;, 체결가 차이 같은 것이면 &quot;무시&quot;를 누르세요.</Info>
+          </div>
+          {pending.map((p) => (
+            <div key={p.id} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
+              <span style={{ flex: "1 1 160px" }}>{p.date} <b style={{ color: p.amount >= 0 ? "var(--bad)" : "var(--accent)" }}>{p.amount >= 0 ? "+" : "−"}{won(Math.abs(p.amount))}</b></span>
+              <button style={{ width: "auto", padding: "4px 10px" }} onClick={() => resolve(p, "flow")}>{p.amount >= 0 ? "입금" : "출금"}</button>
+              <button style={{ width: "auto", padding: "4px 10px" }} onClick={() => resolve(p, "income")}>배당·이자</button>
+              <button style={{ width: "auto", padding: "4px 10px" }} onClick={() => resolve(p, "ignore")}>무시</button>
+            </div>
+          ))}
+          {pendErr && <p className="help" style={{ color: "var(--bad)", margin: "6px 0 0" }}>{pendErr}</p>}
+        </div>
+      )}
       <div style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {events.length > 0 && <button style={{ width: "auto", padding: "4px 10px" }} onClick={() => setShowEvents((v) => !v)}>증권사 내역 {events.length}건 {showEvents ? "닫기" : "보기"}</button>}
         <button style={{ width: "auto", padding: "4px 10px" }} onClick={() => setShowFlows((v) => !v)}>입금·출금 {flows.length ? `${flows.length}건 ` : ""}{showFlows ? "닫기" : "보기·넣기"}</button>
         <button style={{ width: "auto", padding: "4px 10px" }} onClick={() => { setStartErr(""); setStartForm(startForm == null ? start || today : null); }}>{startForm != null ? "시작일 닫기" : start ? `시작일 ${start}` : "시작일 바꾸기"}</button>
       </div>
@@ -96,6 +127,19 @@ export default function AccountReturn({ id, reload = 0, onChange }: { id: string
         </div>
       )}
 
+      {showEvents && events.length > 0 && (
+        <div className="tablewrap" style={{ marginTop: 8 }}><table>
+          <thead><tr><th>날짜</th><th>종류</th><th>종목</th><th style={{ textAlign: "right" }}>금액</th></tr></thead>
+          <tbody>{[...events].reverse().slice(0, 100).map((ev) => (
+            <tr key={ev.key}>
+              <td>{ev.date}</td>
+              <td>{TX_LABEL[ev.type] ?? ev.type}{ev.matched ? " (직접 넣은 기록과 같음)" : ""}</td>
+              <td>{ev.symbol ?? ""}</td>
+              <td style={{ textAlign: "right" }}>{ev.amount >= 0 ? "+" : "−"}{won(Math.abs(ev.amount))}{ev.currency !== "KRW" ? ` (${Math.abs(ev.raw).toLocaleString("en-US")} ${ev.currency})` : ""}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
       {showFlows && today && (
         <div style={{ marginTop: 8 }}>
           <FlowEditor accounts={[{ id, name: "" }]} flows={{ [id]: flows }} today={today} limit={30} onChanged={async () => { if (onChange) await onChange(); else setMine((k) => k + 1); }} />
