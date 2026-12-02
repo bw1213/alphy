@@ -7,13 +7,17 @@ import { getClient } from "../kis/client";
 import { credentialsFor, tradeEnv } from "../kis/config";
 import { getBalance } from "../kis/trading";
 import { getUsBalance, usCash } from "../kis/overseas";
-import { kisEnvFor } from "../kis/userkeys";
+import { kisEnvFor, tossAccountFor } from "../kis/userkeys";
+import { isTossId } from "../settings/userdir";
+import { getTossClient } from "../toss/client";
+import { tossRaw } from "../toss/reader";
 import type { User } from "../settings/users";
 import type { KisRaw } from "./value";
 
 type Env = Record<string, string | undefined>;
 
 export function hasKisAccount(u: User, e: Env = process.env, acct?: string): boolean {
+  if (isTossId(acct)) return !!tossAccountFor(u.id, acct, e);
   let ke: Env;
   try { ke = kisEnvFor(u, e, acct); } catch { return false; }
   const c = credentialsFor(tradeEnv(ke), ke);
@@ -21,6 +25,10 @@ export function hasKisAccount(u: User, e: Env = process.env, acct?: string): boo
 }
 
 export const kisReader = (u: User, e: Env = process.env, acct?: string) => async (): Promise<KisRaw | null> => {
+  if (isTossId(acct)) {
+    const t = tossAccountFor(u.id, acct, e);
+    return t ? tossRaw(getTossClient(t), t.account) : null;
+  }
   const ke = kisEnvFor(u, e, acct);
   const c = credentialsFor(tradeEnv(ke), ke);
   if (!c?.cano || !c.acntPrdtCd) return null;

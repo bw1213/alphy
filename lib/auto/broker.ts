@@ -1,6 +1,10 @@
 /** 그 사람의 한국투자증권 계좌로 아침 주문을 내는 연결 (서버 전용) */
 import { getClient } from "../kis/client";
-import { tradeCredentialsFor } from "../kis/access";
+import { checkTradeReady, tradeCredentialsFor } from "../kis/access";
+import { tossAccountFor } from "../kis/userkeys";
+import { isTossId } from "../settings/userdir";
+import { getTossClient } from "../toss/client";
+import { tossBalance, tossCancel, tossCash, tossDayOrders, tossFx, tossPlace, tossQuote } from "../toss/trading";
 import { buyableCash, cancelOrder, listDayOrders } from "../kis/orders";
 import { getBalance, placeOrder } from "../kis/trading";
 import { kisQuote } from "../kis/market";
@@ -71,7 +75,43 @@ export function usBrokerFor(u: User, e: Env = process.env, acct?: string): Broke
   };
 }
 
+/** 토스증권 계좌: 국내는 시장가, 미국은 한투와 같게 현재가 ±1% 지정가 (가격은 달러) */
+export function tossBrokerFor(u: User, e: Env = process.env, market: Market = "KR", acct?: string): Broker {
+  checkTradeReady(u, e, acct);
+  const t = tossAccountFor(u.id, acct, e)!;
+  const c = getTossClient(t);
+  const us = market === "US";
+  return {
+    env: "real",
+    balance: async () => {
+      const b = await tossBalance(c, t.account, market);
+      if (!us) return b;
+      const [usd, fx] = await Promise.all([tossCash(c, t.account, "USD"), tossFx(c)]).catch(() => [0, 0]);
+      return { ...b, totalValue: fx > 0 ? Math.round((b.stockValue + usd) * fx) : 0 };
+    },
+    buyable: async (code, price) => {
+      if (!us) return tossCash(c, t.account, "KRW");
+      const limit = (await tossQuote(c, code)) * (1 + US_LIMIT_BAND);
+      const qty = Math.floor((await tossCash(c, t.account, "USD")) / limit);
+      return qty * price * (1 + BUY_GAP);
+    },
+    place: async (o) => {
+      if (!us) return tossPlace(c, t.account, o, market);
+      const q = await tossQuote(c, o.code);
+      return tossPlace(c, t.account, { ...o, type: "limit", price: q * (o.side === "buy" ? 1 + US_LIMIT_BAND : 1 - US_LIMIT_BAND) }, market);
+    },
+    orders: (date) => tossDayOrders(c, t.account, date, market),
+    cancel: (o) => tossCancel(c, t.account, o.orderNo),
+    quote: (code) => tossQuote(c, code),
+    openDay: async (date) => {
+      if (!us) await refreshKrCalendar(e).catch(() => undefined);
+      return tradingDay(market, date, e).open;
+    },
+  };
+}
+
 export function brokerFor(u: User, e: Env = process.env, market: Market = "KR", acct?: string): Broker {
+  if (isTossId(acct)) return tossBrokerFor(u, e, market, acct);
   if (market === "US") return usBrokerFor(u, e, acct);
   const client = getClient(tradeCredentialsFor(u, e, acct));
   return {
