@@ -127,7 +127,9 @@ export function runBacktest(opt: RunOptions): BacktestResult {
   let stops: Record<string, StopOrder[]> = {};
   /** 오늘 장중 체결 (전략에 ctx.filled 로 전달) */
   let fills: Record<string, { n: number; qty: number; price: number }> = {};
-  /** 전략이 ctx.state.flatDaily 를 켜면, 현금만 있거나 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)만 들고 있는 날엔 매일 다시 계산 */
+  /** 전략이 ctx.state.flatDaily = N(영업일)을 주면, 현금만 있거나 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)만 들고 있는 동안 N 영업일마다 다시 계산 */
+  let lastCall = -Infinity;
+  const flatDue = (i: number) => memo.flatDaily > 0 && i - lastCall >= memo.flatDaily && isFlat(i);
   const isFlat = (i: number) => Object.keys(pos).every((t) => {
     const c = P.closeFilled[col(t)];
     if (i < 60) return false;
@@ -362,7 +364,7 @@ export function runBacktest(opt: RunOptions): BacktestResult {
         const notes = Object.keys(lastCtx.notes ?? {}).length ? { ...lastCtx.notes } : undefined;
         const nextStops = intraday ? Object.fromEntries(Object.entries(lastCtx.stops).filter(([, v]) => v?.length)) : {};
         signal = {
-          date: d, kept: !w, due: dueOnLastDay(dates, st.rebalance) || startReb(i) || (!!memo.flatDaily && isFlat(i)), ...(notes ? { notes } : {}), ...(Object.keys(nextStops).length ? { stops: nextStops } : {}),
+          date: d, kept: !w, due: dueOnLastDay(dates, st.rebalance) || startReb(i) || flatDue(i), ...(notes ? { notes } : {}), ...(Object.keys(nextStops).length ? { stops: nextStops } : {}),
           picks: Object.entries(weights).map(([t, weight]) => ({ ticker: t, weight, close: P.closeFilled[col(t)][i] }))
             .sort((a, b) => b.weight - a.weight),
         };
@@ -378,7 +380,8 @@ export function runBacktest(opt: RunOptions): BacktestResult {
         else if (st.takeProfit && r >= st.takeProfit) forced.set(t, "take_profit");
       }
     }
-    if ((reb.has(i) || startReb(i) || (memo.flatDaily && isFlat(i))) && i + 1 >= st.warmup && i + 1 >= startIdx) {
+    if ((reb.has(i) || startReb(i) || flatDue(i)) && i + 1 >= st.warmup && i + 1 >= startIdx) {
+      lastCall = i;
       const ctx = makeCtx(i, eq);
       const w = opt.strategy(ctx);
       if (intraday) stops = Object.fromEntries(Object.entries(ctx.stops).filter(([t, v]) => v?.length && P.index.has(t)));
