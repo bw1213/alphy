@@ -6,7 +6,7 @@ import { fetchJob } from "@/lib/client/fetchData";
 import Info from "./Info";
 
 interface Entry { code: string; name: string; market: string; type?: string }
-interface Status { count: number; downloaded: number; updated: string | null; custom: Entry[]; error: string | null; errorAt: string | null }
+interface Status { count: number; downloaded: number; updated: string | null; custom: Entry[]; error: string | null; errorAt: string | null; by?: string[] }
 
 const when = (t: string | null) => (t ? new Date(t).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }) : "-");
 
@@ -39,7 +39,7 @@ export default function StockListCard() {
       <h2>종목 목록 (이름 검색)<Info>종목 이름 검색용 목록 · 7일마다 새로 받습니다.</Info></h2>
       {st ? (
         <>
-          <p className="help">검색 가능한 종목 {st.count.toLocaleString("ko-KR")}개 · 마지막으로 받은 때 {when(st.updated)}{!st.downloaded && " (아직 받지 않아 기본 목록만 있습니다)"}</p>
+          <p className="help">검색 가능한 종목 {st.count.toLocaleString("ko-KR")}개 · 마지막으로 받은 때 {when(st.updated)}{st.by?.length ? ` (${st.by.join("·")})` : ""}{!st.downloaded && " (아직 받지 않아 기본 목록만 있습니다)"}</p>
           {st.error && <p className="help" style={{ color: "var(--bad)" }}>마지막 받기 실패({when(st.errorAt)}): {st.error}</p>}
         </>
       ) : <p className="help">읽는 중…</p>}

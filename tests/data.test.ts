@@ -43,14 +43,14 @@ describe("일봉 캐시", () => {
   });
   it("예전 캐시는 마지막 날짜 근처부터만 받아 이어 붙이고, 수정주가가 바뀌었으면 전체를 다시 받는다", async () => {
     const { promises: fs } = await import("fs");
-    const file = path.join(dir, "kis", "005930.json");
+    const file = path.join(dir, "broker", "005930.json");
     const old = series("2024-01-01", "2024-06-28");
     const write = async () => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify({ fetched: "2024-06-28", from: "2024-01-01", bars: old })); };
 
     await write();
     let calls: string[] = [];
     const same = async (_: string, start: string) => { calls.push(start); return series(start, "2024-07-31"); };
-    const merged = await cachedDaily("005930", "2024-01-01", "kis", same, dir);
+    const merged = await cachedDaily("005930", "2024-01-01", "broker", same, dir);
     expect(calls).toEqual(["2024-06-18"]); // 마지막 날짜 10일 전부터만
     expect(merged[0].date).toBe("2024-01-01");
     expect(merged[merged.length - 1].date).toBe("2024-07-31");
@@ -59,25 +59,25 @@ describe("일봉 캐시", () => {
     await write();
     calls = [];
     const split = async (_: string, start: string) => { calls.push(start); return series(start, "2024-07-31", 50); }; // 액면분할로 과거 가격이 절반
-    const full = await cachedDaily("005930", "2024-01-01", "kis", split, dir);
+    const full = await cachedDaily("005930", "2024-01-01", "broker", split, dir);
     expect(calls).toEqual(["2024-06-18", "2024-01-01"]);
     expect(full.every((b) => b.close === 50)).toBe(true);
   });
   it("더 앞선 기간은 모자란 앞부분만 받아 붙이고, 앞부분 가격이 안 맞으면 처음부터 다시 받는다", async () => {
     const calls: [string, string | undefined][] = [];
     const fetcher = async (_: string, start: string, end?: string) => { calls.push([start, end]); return series(start, end ?? todayIso()); };
-    await cachedDaily("069500", "2020-01-01", "kis", fetcher, dir);
-    const b = await cachedDaily("069500", "2015-01-01", "kis", fetcher, dir);
+    await cachedDaily("069500", "2020-01-01", "broker", fetcher, dir);
+    const b = await cachedDaily("069500", "2015-01-01", "broker", fetcher, dir);
     expect(calls).toEqual([["2020-01-01", undefined], ["2015-01-01", "2020-01-11"]]); // 첫 날짜(2020-01-01) + 10일까지만
     expect(b[0].date).toBe("2015-01-01");
     expect(new Set(b.map((x) => x.date)).size).toBe(b.length);
     // 이제 2015년부터 있으니 2018년 요청은 다시 받지 않음
-    await cachedDaily("069500", "2018-01-01", "kis", fetcher, dir);
+    await cachedDaily("069500", "2018-01-01", "broker", fetcher, dir);
     expect(calls.length).toBe(2);
 
     // 앞부분 가격이 다름(수정주가 바뀜) → 전체 다시
     const other = async (_: string, start: string, end?: string) => { calls.push([start, end]); return series(start, end ?? todayIso(), 50); };
-    const c = await cachedDaily("069500", "2010-01-01", "kis", other, dir);
+    const c = await cachedDaily("069500", "2010-01-01", "broker", other, dir);
     expect(calls.slice(2)).toEqual([["2010-01-01", "2015-01-11"], ["2010-01-01", undefined]]);
     expect(c.every((x) => x.close === 50)).toBe(true);
   });

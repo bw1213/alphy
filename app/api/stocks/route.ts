@@ -10,7 +10,7 @@ const noStore = { headers: { "Cache-Control": "no-store" } };
 
 function status() {
   const { store, all } = allStocks();
-  return { count: all.length, downloaded: store.entries.length, updated: store.updated ?? null, custom: store.custom, error: store.error ?? null, errorAt: store.errorAt ?? null };
+  return { count: all.length, downloaded: store.entries.length, updated: store.updated ?? null, custom: store.custom, error: store.error ?? null, errorAt: store.errorAt ?? null, by: [...new Set(Object.values(store.by ?? {}))] };
 }
 
 /** 목록 새로 받기는 시장별 파일을 여러 개 내려받아 오래 걸릴 수 있어 작업으로 돌림 (프록시 60초 제한) */
