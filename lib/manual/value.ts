@@ -12,10 +12,11 @@
 import fs from "fs";
 import { loadData, type DataRequest, type DataResponse } from "../data/server";
 import { loadSettings } from "../settings/store";
-import { isExtraKisId, KIS_ID, OWNER_ID, userFile, writeUserFile } from "../settings/userdir";
+import { isExtraKisId, isTossId, KIS_ID, OWNER_ID, userFile, writeUserFile } from "../settings/userdir";
 import { kst, minusDays } from "../auto/time";
 import { accountValue, loadAccounts, saveAccounts, type ManualAccount } from "./store";
 import { flowIndex, type Flow } from "./returns";
+import { mergeEvents, unexplained, type BrokerEvent, type PendingFlow } from "../accounts/brokerFlows";
 
 type Env = Record<string, string | undefined>;
 
@@ -52,6 +53,7 @@ export interface KisView {
   note?: string;
   /** 달러 예수금이 빠진 어림값 (총자산을 못 읽음) */
   partial?: boolean;
+  usd?: { cash: number; fx: number };
 }
 /** 증권사에서 읽은 그대로. US 는 달러 */
 export interface KisRaw {
@@ -61,6 +63,10 @@ export interface KisRaw {
   note?: string;
   /** 달러 예수금을 못 읽었을 때 */
   cashNote?: string;
+  /** 증권사 거래내역에서 받은 매매 외 기록 (토스) */
+  events?: BrokerEvent[];
+  /** 거래내역을 못 읽었을 때 */
+  eventsNote?: string;
 }
 
 export { KIS_ID };
@@ -73,6 +79,10 @@ export interface History {
   kisViews?: Record<string, KisView>;
   flows?: Record<string, Flow[]>;
   starts?: Record<string, string>;
+  /** 자동 매매 계좌의 증권사 매매 외 기록 */
+  events?: Record<string, BrokerEvent[]>;
+  /** 확인을 기다리는 한국투자증권 평가액 차이 */
+  pending?: Record<string, PendingFlow[]>;
 }
 
 export const MAX_POINTS = 20_000;
@@ -80,7 +90,7 @@ export const MAX_POINTS = 20_000;
 export function loadHistory(user: string = OWNER_ID, e: Env = process.env): History {
   try {
     const j = JSON.parse(fs.readFileSync(userFile("manual-history.json", user, e), "utf8"));
-    return { prices: j?.prices ?? null, points: j?.points && typeof j.points === "object" ? j.points : {}, kis: j?.kis ?? null, ...(j?.kisViews && typeof j.kisViews === "object" ? { kisViews: j.kisViews } : {}), flows: j?.flows && typeof j.flows === "object" ? j.flows : {}, starts: j?.starts && typeof j.starts === "object" ? j.starts : {} };
+    return { prices: j?.prices ?? null, points: j?.points && typeof j.points === "object" ? j.points : {}, kis: j?.kis ?? null, ...(j?.kisViews && typeof j.kisViews === "object" ? { kisViews: j.kisViews } : {}), flows: j?.flows && typeof j.flows === "object" ? j.flows : {}, starts: j?.starts && typeof j.starts === "object" ? j.starts : {}, ...(j?.events && typeof j.events === "object" ? { events: j.events } : {}), ...(j?.pending && typeof j.pending === "object" ? { pending: j.pending } : {}) };
   } catch { return { prices: null, points: {}, kis: null, flows: {}, starts: {} }; }
 }
 
@@ -149,7 +159,50 @@ export function kisViewOf(raw: KisRaw, prices: PriceBook | null, now: number): K
   if (partial && !raw.cashNote) note = [note, "환율을 몰라 달러 예수금을 뺐습니다."].filter(Boolean).join(" ");
   const total = raw.kr.total + usValue + usCashKrw;
   const stock = positions.reduce((a, p) => a + p.value, 0);
-  return { env: raw.env, cash: Math.max(0, Math.round(total - stock)), total: Math.round(total), positions, at: new Date(now).toISOString(), ...(note ? { note } : {}), ...(partial ? { partial } : {}) };
+  return { env: raw.env, cash: Math.max(0, Math.round(total - stock)), total: Math.round(total), positions, at: new Date(now).toISOString(), ...(note ? { note } : {}), ...(partial ? { partial } : {}), ...(raw.us?.cashUsd != null && fx ? { usd: { cash: raw.us.cashUsd, fx } } : {}) };
+}
+
+export const MAX_PENDING = 50;
+
+/** 새 잔고를 저장. 한국투자증권은 지난 잔고와 비교해 설명 안 되는 차이를 확인 후보로 남김 (토스는 거래내역을 받으므로 안 함) */
+export function storeKisView(h: History, acct: string, view: KisView, now = Date.now()): History {
+  const prev = kisViewIn(h, acct);
+  let out = withKisView(h, acct, view);
+  if (prev && !isTossId(acct)) {
+    const u = unexplained(prev, view);
+    if (u && Math.abs(u.amount) > u.tolerance) {
+      const p: PendingFlow = { id: flowId(), date: kst(now).date, at: view.at, from: prev.at, amount: u.amount };
+      out = { ...out, pending: { ...(out.pending ?? {}), [acct]: [...(out.pending?.[acct] ?? []), p].slice(-MAX_PENDING) } };
+    }
+  }
+  return out;
+}
+
+/** 증권사 거래내역을 합침 (입출금은 누적 수익률 입출금으로). 앱 첫 기록 전 날짜는 넣지 않음 */
+export function storeEvents(h: History, acct: string, incoming: BrokerEvent[], now = Date.now()): { history: History; added: BrokerEvent[] } {
+  const since = (h.points[acct] ?? []).map((p) => p.date).sort()[0] ?? kst(now).date;
+  const r = mergeEvents(h.events?.[acct] ?? [], h.flows?.[acct] ?? [], incoming, since, flowId);
+  if (!r.added.length) return { history: h, added: [] };
+  return { history: { ...h, events: { ...(h.events ?? {}), [acct]: r.events }, flows: { ...(h.flows ?? {}), [acct]: r.flows.slice(-MAX_FLOWS) } }, added: r.added };
+}
+
+/** 확인 후보 처리: flow 는 입출금으로 넣기, income 은 배당·이자 등 수익으로 기록만, ignore 는 지우기 */
+export function resolvePending(user: string, acct: string, id: string, as: "flow" | "income" | "ignore", e: Env = process.env): Flow | null {
+  const h = loadHistory(user, e);
+  const p = (h.pending?.[acct] ?? []).find((x) => x.id === id);
+  if (!p) throw new Error("그 확인 항목을 찾지 못했습니다.");
+  const pending = { ...(h.pending ?? {}), [acct]: (h.pending?.[acct] ?? []).filter((x) => x.id !== id) };
+  let next: History = { ...h, pending };
+  let flow: Flow | null = null;
+  if (as === "flow") {
+    flow = { id: flowId(), date: p.date, amount: p.amount, at: p.at, note: p.amount > 0 ? "입금 (잔고 차이)" : "출금 (잔고 차이)", src: `est:${p.id}` };
+    next = { ...next, flows: { ...(next.flows ?? {}), [acct]: withFlow(next.flows?.[acct] ?? [], flow) } };
+  } else if (as === "income") {
+    const ev: BrokerEvent = { key: `est:${p.id}`, date: p.date, at: p.at, type: "INCOME", amount: p.amount, currency: "KRW", raw: p.amount };
+    next = { ...next, events: { ...(next.events ?? {}), [acct]: [...(next.events?.[acct] ?? []), ev].sort((a, b) => a.at.localeCompare(b.at)) } };
+  }
+  saveHistory(next, user, e);
+  return flow;
 }
 
 /**
@@ -189,7 +242,9 @@ export async function refreshHistory(user: string, opts: { e?: Env; load?: (q: D
   for (const a of accounts) points[a.id] = addSnapshot(points[a.id] ?? [], snapshotOf(a, date, h.prices, opts.strategy?.[a.id], at));
   for (const [id, raw] of raws) {
     const k = kisViewOf(raw, h.prices, now);
-    Object.assign(h, withKisView(h, id, k));
+    Object.assign(h, storeKisView(h, id, k, now));
+    if (raw.events?.length) Object.assign(h, storeEvents(h, id, raw.events, now).history);
+    if (raw.eventsNote) warnings.push(raw.eventsNote);
     const stock = k.positions.reduce((a, p) => a + p.value, 0);
     points[id] = addSnapshot(points[id] ?? [], { date, total: k.total, cash: k.cash, stock: Math.round(stock), cost: Math.round(k.positions.reduce((a, p) => a + p.qty * p.avgPrice, 0)), ...(opts.strategy?.[id] != null ? { strategy: Math.round(opts.strategy[id]!) } : {}), at });
   }
