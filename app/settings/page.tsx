@@ -244,7 +244,7 @@ export default function SettingsPage() {
           
           <label className="f">데이터
             <select value={bt.source} onChange={(e) => setBt({ ...bt, source: e.target.value as DataSource })}>
-              <option value="naver">네이버 증권</option><option value="kis">한국투자증권 API</option>
+              <option value="naver">네이버 증권</option><option value="kis">증권사 API (토스증권 → 한국투자증권)</option>
               <option value="csv">내 CSV 파일</option><option value="synthetic">가짜 데이터</option>
             </select>
           </label>

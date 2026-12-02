@@ -22,7 +22,7 @@ import type { EveningReport } from "@/lib/auto/evening";
 import { clearOldRecords } from "@/lib/auto/clear";
 import { hasKisAccount } from "@/lib/manual/kis";
 import { KIS_ID, kisViewIn, loadHistory } from "@/lib/manual/value";
-import { cleanDates, extraClosed, lateOpenDays, loadCalendar, refreshKrCalendar, tradingDay, upcomingClosed } from "@/lib/market/holidays";
+import { cleanDates, extraClosed, lateOpenDays, loadCalendar, refreshCalendar, tradingDay, upcomingClosed } from "@/lib/market/holidays";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -104,6 +104,10 @@ function calendarView() {
     markets: (["KR", "US"] as const).map((m) => { const d = clockOf(m).date; return { market: m, today: tradingDay(m, d), upcoming: upcomingClosed(m, d, 45) }; }),
     krFetchedAt: c.krFetchedAt ?? null,
     krError: c.krError ?? null,
+    krBy: c.krBy ?? null,
+    usFetchedAt: c.usFetchedAt ?? null,
+    usError: c.usError ?? null,
+    usBy: c.usBy ?? null,
     extra: extraClosed(),
     late: lateOpenDays(),
   };
@@ -160,7 +164,7 @@ export async function POST(req: Request) {
       }
       case "holidaysRefresh": {
         if (user.id !== OWNER_ID) return NextResponse.json({ error: "관리자만 할 수 있습니다." }, { status: 403 });
-        const c = await refreshKrCalendar(process.env, { force: true });
+        const c = await refreshCalendar(process.env, { force: true });
         if (c.krError) return NextResponse.json({ error: c.krError }, { status: 502 });
         return NextResponse.json({ ok: true, calendar: calendarView() });
       }

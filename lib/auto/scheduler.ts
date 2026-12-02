@@ -22,7 +22,7 @@ import { KIS_ID, kisViewOf, loadHistory, refreshHistory, saveHistory, storeKisVi
 import { hasKisAccount, kisReader } from "../manual/kis";
 import { clockOf, isMixed, krSession, planMarket, planMarkets, US_SESSION, type Market, type Session } from "./session";
 import { sessionOn } from "./calendar";
-import { addDays, detectLateOpen, krTradingStarted, refreshKrCalendar, tradingDay } from "../market/holidays";
+import { addDays, detectLateOpen, krTradingStarted, refreshCalendar, tradingDay } from "../market/holidays";
 
 type Env = Record<string, string | undefined>;
 
@@ -362,7 +362,7 @@ export function startScheduler(e: Env = process.env) {
   const m = morningTimes(e);
   console.log(`[auto] 예약 실행기 시작 (평일 아침 주문 ${m.morning}~${m.cutoff}, 장중 매도 감시 09:00~15:20, 저녁 계산 ${eveningTime(e)} 이후)`);
   const run = () => {
-    refreshKrCalendar(e).catch(() => undefined);
+    refreshCalendar(e).catch(() => undefined);
     detectLateOpen(e).then((late) => { if (late) console.log("[auto] 한국 장이 아직 열리지 않아 오늘은 10:00 개장으로 봅니다."); }).catch(() => undefined);
     tick(Date.now(), e).catch((err) => console.error(`[auto] ${(err as Error).message}`));
     mixTick(Date.now(), e).catch((err) => console.error(`[auto] ${(err as Error).message}`));

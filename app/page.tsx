@@ -744,7 +744,7 @@ export default function Page() {
             <label className="f" style={{ marginTop: 10 }}><span>데이터{sourceHelp && <Info>{sourceHelp}</Info>}</span>
               <select value={source} onChange={(e) => setSource(e.target.value as Source)}>
                 <option value="naver">네이버 증권 (실제 시세)</option>
-                <option value="kis">한국투자증권 API (실제 시세)</option>
+                <option value="kis">증권사 API (토스증권 → 한국투자증권)</option>
                 <option value="csv">내 CSV 파일</option>
                 <option value="synthetic">가짜 데이터 (테스트용)</option>
               </select>

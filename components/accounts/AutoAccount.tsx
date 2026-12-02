@@ -193,7 +193,8 @@ function OrdersCard({ st }: { st: AutoState }) {
 
 interface CalendarView {
   markets: { market: "KR" | "US"; today: DayInfo; upcoming: DayInfo[] }[];
-  krFetchedAt: string | null; krError: string | null; extra: { KR: string[]; US: string[] }; late: string[];
+  krFetchedAt: string | null; krError: string | null; krBy?: string | null;
+  usFetchedAt?: string | null; usError?: string | null; usBy?: string | null; extra: { KR: string[]; US: string[] }; late: string[];
 }
 
 const MK = { KR: "한국", US: "미국" } as const;
@@ -210,7 +211,7 @@ function HolidayCard({ cal, markets, owner, busy, onSave, onRefresh }: {
   return (
     <div className="card">
       <h2 style={{ display: "flex", alignItems: "center", gap: 6 }}>휴장일
-        <Info>휴장일에는 아침 주문·장중 매도를 하지 않습니다. 한국은 한국투자증권 휴장일 조회(실전 앱키)를 하루 한 번 받고, 못 받으면 공휴일 규칙으로 판단합니다. 미국은 NYSE 휴장·조기 마감 규칙을 씁니다. 갑작스러운 임시 휴장은 아래에 직접 넣으세요. 한국 장이 09:01 에도 거래가 없으면(수능일·전산 장애) 그날은 10:00 개장·16:30 마감으로 보고 체결 확인·취소·감시를 늦춥니다. 미리 아는 날은 "늦게 여는 날"에 넣으세요.</Info>
+        <Info>휴장일에는 아침 주문·장중 매도를 하지 않습니다. 한국·미국 장 운영(휴장일·개장·마감 시각)을 하루 한 번 토스증권에서 받고, 안 되면 한국투자증권(한국 휴장일만)에서 받습니다. 둘 다 못 받은 날은 한국 공휴일·NYSE 규칙으로 판단합니다. 갑작스러운 임시 휴장은 아래에 직접 넣으세요. 한국 장이 09:01 에도 거래가 없으면(수능일·전산 장애) 그날은 10:00 개장·16:30 마감으로 보고 체결 확인·취소·감시를 늦춥니다. 미리 아는 날은 "늦게 여는 날"에 넣으세요.</Info>
       </h2>
       {shown.map((m) => (
         <div key={m.market} style={{ marginBottom: 8 }}>
@@ -218,7 +219,8 @@ function HolidayCard({ cal, markets, owner, busy, onSave, onRefresh }: {
           <p className="help" style={{ margin: 0 }}>{m.upcoming.length ? m.upcoming.slice(0, 6).map((t) => `${dayLabel(t.date)} ${dayNote(t)}`).join(" · ") : "45일 안에 휴장일 없음"}</p>
         </div>
       ))}
-      {markets.includes("KR") && <p className="help">{cal.krError ? cal.krError : cal.krFetchedAt ? `한국 휴장일 조회 ${kstTime(cal.krFetchedAt)}` : "한국 휴장일은 아직 조회 전입니다."}</p>}
+      {markets.includes("KR") && <p className="help">{cal.krError ? cal.krError : cal.krFetchedAt ? `한국 장 운영 조회 ${kstTime(cal.krFetchedAt)}${cal.krBy ? ` (${cal.krBy})` : ""}` : "한국 휴장일은 아직 조회 전입니다."}</p>}
+      {markets.includes("US") && <p className="help">{cal.usError ? cal.usError : cal.usFetchedAt ? `미국 장 운영 조회 ${kstTime(cal.usFetchedAt)}${cal.usBy ? ` (${cal.usBy})` : ""}` : "미국은 NYSE 휴장·조기 마감 규칙으로 판단합니다."}</p>}
       {owner && (
         <>
           <div className="row" style={{ marginTop: 8 }}>
@@ -228,7 +230,7 @@ function HolidayCard({ cal, markets, owner, busy, onSave, onRefresh }: {
           <label className="f" style={{ marginTop: 8 }}>한국 늦게 여는 날 (10:00~16:30)<input value={extra.late} placeholder="2027-11-18" onChange={(e) => setExtra({ ...extra, late: e.target.value })} /></label>
           <div className="row" style={{ marginTop: 8, gap: 8 }}>
             <button disabled={busy} onClick={() => onSave(extra)}>저장</button>
-            <button disabled={busy} onClick={onRefresh}>한국 휴장일 다시 받기</button>
+            <button disabled={busy} onClick={onRefresh}>휴장일 다시 받기</button>
           </div>
         </>
       )}

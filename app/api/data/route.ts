@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { loadData, type DataRequest, type DataResponse } from "@/lib/data/server";
 import { requireUser } from "@/lib/settings/auth";
-import { credentialsFor, quoteCredentials, type KisCredentials } from "@/lib/kis/config";
+import { credentialsFor } from "@/lib/kis/config";
+import { marketSources } from "@/lib/market/sources";
 import { kisEnvFor } from "@/lib/kis/userkeys";
 import { normalizeTicker } from "@/lib/data/market";
 import { cleanSpec } from "@/lib/data/backfill";
@@ -45,11 +46,8 @@ export async function POST(req: Request) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(body.start) || !/^\d{4}-\d{2}-\d{2}$/.test(body.end)) {
       return NextResponse.json({ error: "날짜 형식은 YYYY-MM-DD" }, { status: 400 });
     }
-    // 한국투자증권 시세는 로그인한 사람 본인의 앱키(호출 한도)로 받음
-    let kisCred: KisCredentials | null | undefined;
-    if (body.source === "kis") {
-      kisCred = quoteCredentials(kisEnvFor(user));
-    }
+    // 증권사 API 시세는 로그인한 사람 본인 키(호출 한도) → 관리자 키 순서, 토스증권 → 한국투자증권
+    const market = body.source === "kis" ? marketSources(process.env, user.id) : undefined;
     // 배당 정보(한국투자증권 예탁원 배당일정·해외 권리조회)는 실전 키로 (없으면 Yahoo 만. 모의투자 서버는 지원하지 않을 수 있음)
     const userEnv = kisEnvFor(user);
     const kisDividendCred = credentialsFor("real", userEnv);
@@ -64,7 +62,7 @@ export async function POST(req: Request) {
     body.universeSize = Math.min(Math.max(body.universeSize ?? 100, 1), body.pit ? 200 : 300);
     // 느린 NAS 를 위해 한 번에 2건만 받고 나머지는 줄을 섬. 같은 요청을 다시 누르면 돌던 작업을 이어서 봄
     const j = jobs.start(user.id, JSON.stringify(body),
-      (onProgress) => dataGate.run(() => loadData(body, { kisCred, kisDividendCred, onProgress })),
+      (onProgress) => dataGate.run(() => loadData(body, { market, kisDividendCred, onProgress })),
       (e) => (e instanceof BusyError ? 429 : undefined));
     return reply(user.id, (await jobs.wait(user.id, j.id, WAIT_MS)) ?? j);
   } catch (e) {

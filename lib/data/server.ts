@@ -13,10 +13,11 @@ import { fetchYahooDaily, SP500, toKrw, USDKRW } from "./yahoo";
 import { applyBackfill, type BackfillNote, type BackfillRequestMap } from "./backfillApply";
 import { lookupCodes } from "../stocks/master";
 import { isDistributionAdjusted, undoDistributionAdjust } from "./distAdjust";
-import { credentialsFor, quoteCredentials, type KisCredentials } from "../kis/config";
+import { credentialsFor, type KisCredentials } from "../kis/config";
 import { exDateFromRecord, kisDividendRows, kisRawMonthly, kisUsDividendRows, mergeDividends, toEngineDividends, toEngineUsDividends, type KisDividendRow } from "../kis/dividends";
 import { getClient } from "../kis/client";
-import { KIS_EXCHANGE, kisDaily, kisIndexDaily, kisSp500Daily, kisUsSplitOnlyDaily, kisUsdKrwDaily, type KisExchange } from "../kis/market";
+import { firstOk, longestDaily, supports, type MarketData } from "../market/provider";
+import { marketSources } from "../market/sources";
 
 const ROOT = process.cwd();
 const CACHE = path.join(ROOT, ".cache");
@@ -110,7 +111,7 @@ export function sameHistory(oldBars: Bar[], fresh: Bar[]): boolean {
  * - 오늘 받은 캐시면 그대로, 예전 캐시면 마지막 날짜 근처부터만 받아 이어 붙인다.
  *   액면분할·배당 등으로 수정주가가 바뀌었으면(겹치는 날 종가가 다르면) 전체를 다시 받는다
  */
-export async function cachedDaily(symbol: string, start: string, src: "naver" | "kis" | "kis-us" | "krx" | "yahoo" = "naver", fetcher: DailyFetcher = fetchDaily, cacheDir = CACHE): Promise<Bar[]> {
+export async function cachedDaily(symbol: string, start: string, src: "naver" | "broker" | "broker-us" | "krx" | "yahoo" = "naver", fetcher: DailyFetcher = fetchDaily, cacheDir = CACHE): Promise<Bar[]> {
   const p = path.join(cacheDir, src, `${symbol}.json`);
   let c = await readJson<DailyCache>(p);
   if (c && Array.isArray(c.bars) && c.bars.length > 0 && (c.from ?? c.bars[0].date) > start) {
@@ -145,12 +146,10 @@ export async function cachedDaily(symbol: string, start: string, src: "naver" | 
   return bars;
 }
 
-/** 한국투자증권 일봉 (오늘까지 받아 캐시, 요청 구간은 호출부에서 자름) */
-function kisFetcher(given?: KisCredentials | null): DailyFetcher {
-  const cred = given === undefined ? quoteCredentials() : given;
-  if (!cred) throw new Error("한국투자증권 앱키가 설정되지 않았습니다. 설정 화면(/settings)에서 실전 또는 모의투자 앱키·앱시크릿을 넣으세요.");
-  const client = getClient(cred);
-  return (symbol, start, end = today()) => symbol === "KOSPI" ? kisIndexDaily(client, start, end) : kisDaily(client, symbol, start, end);
+/** 증권사 API 일봉 (토스증권 → 한국투자증권, 오늘까지 받아 캐시, 요청 구간은 호출부에서 자름) */
+function brokerFetcher(sources: MarketData[]): DailyFetcher {
+  if (!supports(sources, "daily")) throw new Error("증권사 API 키가 설정되지 않았습니다. 설정 화면(/settings)에서 토스증권 또는 한국투자증권 키를 넣으세요.");
+  return async (symbol, start, end = today()) => (await longestDaily(sources, "daily", symbol, start, end)).value;
 }
 
 /** KRX 전종목 시세. 지난 날짜의 목록은 바뀌지 않으므로 계속 캐시 (휴장일의 빈 결과는 저장하지 않음) */
@@ -230,9 +229,9 @@ function parseCsv(text: string): Bar[] {
 
 const clip = (bars: Bar[], s: string, e: string) => bars.filter((b) => b.date >= s && b.date <= e);
 
-/** kisCred: 한국투자증권 시세에 쓸 키 (안 주면 owner 것). 로그인한 사람의 키를 넘김 */
 export interface LoadOptions {
-  kisCred?: KisCredentials | null;
+  /** 증권사 API 시세 출처 (안 주면 owner 키로 토스증권 → 한국투자증권). 로그인한 사람의 출처를 넘김 */
+  market?: MarketData[];
   /** 종목 시세를 하나 받을 때마다 (받은 수, 전체 수) */
   onProgress?: (done: number, total: number) => void;
   /** 한국 종목 배당 일정(예탁원)에 쓸 한국투자증권 키 (안 주면 owner 의 실전 키). null = 쓰지 않음(Yahoo 만) */
@@ -543,8 +542,9 @@ async function loadPrices(req: DataRequest, opts: LoadOptions = {}): Promise<Dat
 
   // naver / kis (kis 는 시세만 한국투자증권, 시총 순위는 네이버)
   const isKis = req.source === "kis";
-  const fetcher = isKis ? kisFetcher(opts.kisCred) : fetchDaily;
-  const src = isKis ? "kis" : "naver";
+  const sources = isKis ? opts.market ?? marketSources() : [];
+  const fetcher = isKis ? brokerFetcher(sources) : fetchDaily;
+  const src = isKis ? "broker" : "naver";
   let list: StockInfo[];
   let universe: UniverseSnapshot[] | undefined;
   const isin = new Map<string, string>();
@@ -579,29 +579,32 @@ async function loadPrices(req: DataRequest, opts: LoadOptions = {}): Promise<Dat
   // 데이터가 한국투자증권이면 한국투자증권 해외 시세를 먼저 쓰고, 못 받거나 과거가 모자라면 야후 파이낸스로 넘어간다
   const usCodes = list.filter((s) => isUsTicker(s.code)).map((s) => s.code);
   const usMaster = usCodes.length ? await cachedUsMaster() : [];
-  const usVia = new Map<string, "kis" | "yahoo">();
-  const kisUs = isKis && usCodes.length ? getClient((opts.kisCred === undefined ? quoteCredentials() : opts.kisCred)!) : null;
-  /** 한국투자증권 먼저, 안 되면 야후. 한국투자증권 쪽 시작이 늦으면 야후와 비교해 더 긴 쪽 */
-  const kisFirst = async (key: string, yahooSym: string, from: string, kis: DailyFetcher, cacheSrc: "kis" | "kis-us" = "kis"): Promise<Bar[]> => {
+  /** 종목·환율·지수마다 실제로 받은 곳 (증권사 이름 또는 "야후 파이낸스") */
+  const usVia = new Map<string, string>();
+  const YAHOO = "야후 파이낸스";
+  /** 증권사 API 먼저, 안 되면 야후. 증권사 쪽 시작이 늦으면 야후와 비교해 더 긴 쪽 */
+  const apiFirst = async (key: string, yahooSym: string, from: string, method: "usDaily" | "fxDaily" | "sp500Daily"): Promise<Bar[]> => {
     const viaYahoo = () => cachedDaily(yahooSym, from, "yahoo", fetchYahooDaily);
-    if (!kisUs) { usVia.set(key, "yahoo"); return viaYahoo(); }
+    if (!isKis || !supports(sources, method)) { usVia.set(key, YAHOO); return viaYahoo(); }
+    let by = "";
+    const api: DailyFetcher = async (sym, start, end = today()) => {
+      const r = method === "usDaily" ? await longestDaily(sources, "usDaily", sym, start, end) : await firstOk(sources, method, (fn) => fn(start, end));
+      by = r.by.label;
+      return r.value;
+    };
     let bars: Bar[];
-    try { bars = await cachedDaily(key, from, cacheSrc, kis); }
-    catch { usVia.set(key, "yahoo"); return viaYahoo(); }
+    try { bars = await cachedDaily(key, from, "broker-us", api); }
+    catch { usVia.set(key, YAHOO); return viaYahoo(); }
     if (bars[0].date > plusDays(from, 14)) {
       try {
         const y = await viaYahoo();
-        if (y.length && y[0].date < minusDays(bars[0].date, 14)) { usVia.set(key, "yahoo"); return y; }
-      } catch { /* 야후도 안 되면 한국투자증권 것 그대로 */ }
+        if (y.length && y[0].date < minusDays(bars[0].date, 14)) { usVia.set(key, YAHOO); return y; }
+      } catch { /* 야후도 안 되면 증권사 것 그대로 */ }
     }
-    usVia.set(key, "kis");
+    usVia.set(key, by || "증권사 API");
     return bars;
   };
-  const usDaily = (code: string) => {
-    const m = usMaster.find((u) => u.code === code)?.market;
-    const ex: KisExchange[] | undefined = m ? [KIS_EXCHANGE[m]] : undefined;
-    return kisFirst(code, code, req.start, (sym, start, end = today()) => kisUsSplitOnlyDaily(kisUs!, sym, start, end, ex), "kis-us");
-  };
+  const usDaily = (code: string) => apiFirst(code, code, req.start, "usDaily");
   let got = 0;
   opts.onProgress?.(0, list.length);
   const results = await pool(list, 6, async (s) => {
@@ -619,7 +622,7 @@ async function loadPrices(req: DataRequest, opts: LoadOptions = {}): Promise<Dat
   let fx: { date: string; close: number }[] | undefined;
   if (usCodes.length) {
     try {
-      fx = (await kisFirst("FX@KRW", USDKRW, minusDays(req.start, 10), (_, start, end = today()) => kisUsdKrwDaily(kisUs!, start, end))).map((b) => ({ date: b.date, close: b.close }));
+      fx = (await apiFirst("FX@KRW", USDKRW, minusDays(req.start, 10), "fxDaily")).map((b) => ({ date: b.date, close: b.close }));
     } catch (e) {
       throw new Error(`원/달러 환율을 받지 못해 미국 종목을 원화로 바꿀 수 없습니다 (${(e as Error).message}). 잠시 뒤 다시 실행하세요.`);
     }
@@ -638,11 +641,11 @@ async function loadPrices(req: DataRequest, opts: LoadOptions = {}): Promise<Dat
   });
   const usLoaded = usCodes.filter((t) => t in data);
   if (usLoaded.length) {
-    const fromKis = usLoaded.filter((t) => usVia.get(t) === "kis"), fromYahoo = usLoaded.filter((t) => usVia.get(t) !== "kis");
-    const where = !fromYahoo.length ? "한국투자증권" : !fromKis.length ? "야후 파이낸스" : "한국투자증권·야후 파이낸스";
-    warnings.push(`미국 종목 ${usLoaded.length}개(${usLoaded.slice(0, 5).join(", ")}${usLoaded.length > 5 ? " 등" : ""})는 ${where} 시세(액면분할만 반영, 배당은 가격에 넣지 않고 따로 계산)를 그날 원/달러 환율(${usVia.get("FX@KRW") === "kis" ? "한국투자증권" : "야후 파이낸스"})로 원화로 바꿔 계산했습니다. 환율 변동이 수익률에 들어가고, 미국 종목 비용은 '자금·비용'의 미국 수수료·환전 비용을 씁니다. 양도소득세(연 250만 원 넘는 차익의 22%)는 계산하지 않습니다.`);
-    if (isKis && fromYahoo.length) warnings.push(`${fromYahoo.slice(0, 8).join(", ")}${fromYahoo.length > 8 ? " 등" : ""}: 한국투자증권에서 시세를 못 받았거나 과거 기간이 모자라 야후 파이낸스 시세를 썼습니다.`);
-    if (!isKis) warnings.push("데이터를 '한국투자증권 API'로 고르면 미국 종목 시세·환율도 한국투자증권에서 받습니다.");
+    const fromYahoo = usLoaded.filter((t) => usVia.get(t) === YAHOO);
+    const where = [...new Set(usLoaded.map((t) => usVia.get(t) ?? YAHOO))].join("·");
+    warnings.push(`미국 종목 ${usLoaded.length}개(${usLoaded.slice(0, 5).join(", ")}${usLoaded.length > 5 ? " 등" : ""})는 ${where} 시세(액면분할만 반영, 배당은 가격에 넣지 않고 따로 계산)를 그날 원/달러 환율(${usVia.get("FX@KRW") ?? YAHOO})로 원화로 바꿔 계산했습니다. 환율 변동이 수익률에 들어가고, 미국 종목 비용은 '자금·비용'의 미국 수수료·환전 비용을 씁니다. 양도소득세(연 250만 원 넘는 차익의 22%)는 계산하지 않습니다.`);
+    if (isKis && fromYahoo.length) warnings.push(`${fromYahoo.slice(0, 8).join(", ")}${fromYahoo.length > 8 ? " 등" : ""}: 증권사 API 에서 시세를 못 받았거나 과거 기간이 모자라 야후 파이낸스 시세를 썼습니다.`);
+    if (!isKis) warnings.push("데이터를 '증권사 API'로 고르면 미국 종목 시세·환율도 증권사(토스증권 → 한국투자증권)에서 받습니다.");
   }
   if (!Object.keys(data).length) throw new Error(`가격 데이터를 하나도 받지 못했습니다. 네트워크 상태를 확인하세요. (${warnings[0] ?? ""})`);
   let benchmark = null;
@@ -650,7 +653,7 @@ async function loadPrices(req: DataRequest, opts: LoadOptions = {}): Promise<Dat
   const usOnly = list.length > 0 && list.every((x) => isUsTicker(x.code));
   if (usOnly) {
     try {
-      const idx = toKrw(await kisFirst("SPX", SP500, req.start, (_, start) => kisSp500Daily(kisUs!, start, today())), fx!);
+      const idx = toKrw(await apiFirst("SPX", SP500, req.start, "sp500Daily"), fx!);
       benchmark = clip(idx, req.start, req.end).map((b) => ({ date: b.date, close: b.close }));
     } catch (e) { warnings.push(`S&P 500 지수 조회 실패: ${(e as Error).message}`); }
     if (fromKrx) warnings.push(`${fromKrx}종목은 KRX 시세를 썼습니다.`);
@@ -661,11 +664,11 @@ async function loadPrices(req: DataRequest, opts: LoadOptions = {}): Promise<Dat
     try { idx = await cachedDaily("KOSPI", req.start, src, fetcher); }
     catch (e) {
       if (!isKis) throw e;
-      warnings.push(`한국투자증권 KOSPI 지수 조회 실패(${(e as Error).message}), 네이버 지수로 대체했습니다.`);
+      warnings.push(`증권사 API KOSPI 지수 조회 실패(${(e as Error).message}), 네이버 지수로 대체했습니다.`);
       idx = await cachedDaily("KOSPI", req.start);
     }
     benchmark = clip(idx, req.start, req.end).map((b) => ({ date: b.date, close: b.close }));
   } catch (e) { warnings.push(`KOSPI 지수 조회 실패: ${(e as Error).message}`); }
-  if (fromKrx) warnings.push(`${fromKrx}종목은 ${isKis ? "한국투자증권" : "네이버"}에 시세가 없어(상장폐지 등) KRX 시세를 썼습니다.`);
+  if (fromKrx) warnings.push(`${fromKrx}종목은 ${isKis ? "증권사 API" : "네이버"}에 시세가 없어(상장폐지 등) KRX 시세를 썼습니다.`);
   return withFull({ data, names, benchmark, warnings, universe, benchmarkName: "KOSPI", ...(fx ? { fx } : {}) }, full);
 }

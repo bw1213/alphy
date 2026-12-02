@@ -6,7 +6,7 @@ import { loadLog, loadPlan, type AutoPlan } from "../auto/store";
 import { planMarkets } from "../auto/session";
 import { tradeEnv } from "../kis/config";
 import { kisAccountIds, kisAccountName, kisEnvFor } from "../kis/userkeys";
-import { isTossId } from "../settings/userdir";
+import { brokerOf } from "../brokers";
 import { hasKisAccount } from "../manual/kis";
 import { accountReturns } from "../manual/returns";
 import { accountValue, loadAccounts, loadManualLog } from "../manual/store";
@@ -51,7 +51,7 @@ export function listAccounts(u: User, e: Env = process.env): AccountSummary[] {
     const last = plan ? loadLog(u.id, e, id).find((r) => r.status === "ok") : undefined;
     const env = tradeEnv(kisEnvFor(u, e, id));
     out.push({
-      id, name: `${kisAccountName(u.id, id, e)}${env === "mock" ? " (모의)" : ""}`, broker: isTossId(id) ? "토스증권" : "한국투자증권", mode: "auto", env,
+      id, name: `${kisAccountName(u.id, id, e)}${env === "mock" ? " (모의)" : ""}`, broker: brokerOf(id).label, mode: "auto", env,
       plan: planOf(plan, plan ? planMarkets(plan) : []), total: kisViewIn(h, id)?.total ?? null, ...retOf(id),
       todo: last?.orders.length ?? 0, runDate: last?.runDate ?? null, href: `/accounts?id=${id}`,
     });

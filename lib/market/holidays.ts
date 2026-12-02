@@ -1,26 +1,26 @@
 /**
- * 한국·미국 증시 휴장일.
- * 한국: 한국투자증권 국내휴장일조회(CTCA0903R, 실전 앱키) 결과를 하루 한 번 받아 파일에 두고, 없으면 규칙표로 대신함.
- * 미국: NYSE 휴장·조기 마감 규칙. 임시 휴장은 계좌 화면(한국투자증권)에서 관리자가 직접 넣음.
+ * 한국·미국 증시 휴장일·장 운영 시간.
+ * 증권사 장 운영 조회(토스증권 → 한국투자증권)를 하루 한 번 받아 파일에 두고, 없는 날은 규칙표(한국 공휴일·NYSE)로 대신함.
+ * 임시 휴장은 계좌 화면에서 관리자가 직접 넣음.
  */
 import fs from "fs";
 import path from "path";
-import { configDir, loadSettings, runtimeEnv } from "../settings/store";
-import { listUsers } from "../settings/users";
-import { credentialsFor, quoteCredentials, type KisCredentials } from "../kis/config";
-import { kisQuote } from "../kis/market";
-import { getClient } from "../kis/client";
-import { kisEnvFor } from "../kis/userkeys";
+import { configDir, loadSettings } from "../settings/store";
 import type { KisClient } from "../kis/client";
+import { kisMarket } from "../kis/marketData";
+import { firstOk, type Market, type MarketData, type MarketDay } from "./provider";
+import { marketSources } from "./sources";
+
+export { fetchKrDays } from "../kis/marketData";
+export type { Market };
 
 type Env = Record<string, string | undefined>;
-export type Market = "KR" | "US";
 
 export interface DayInfo {
   date: string;
   open: boolean;
-  /** kis: 증권사 휴장일 조회, rule: 규칙표, manual: 직접 넣은 휴장일, weekend: 주말 */
-  source: "kis" | "rule" | "manual" | "weekend";
+  /** api: 증권사 장 운영 조회, rule: 규칙표, manual: 직접 넣은 휴장일, weekend: 주말 */
+  source: "api" | "rule" | "manual" | "weekend";
   name?: string;
   /** 평소와 다른 장 시작 시각 (그 시장 시간) */
   openAt?: string;
@@ -28,12 +28,23 @@ export interface DayInfo {
   closeAt?: string;
 }
 
+type Hours = { openAt?: string; closeAt?: string };
+
 interface CalendarFile {
   kr?: Record<string, boolean>;
+  /** 증권사가 장 시간까지 알려 준 날 (빈 값이면 평소 시간) */
+  krHours?: Record<string, Hours>;
   /** 09:01 에 아직 거래가 없어 늦게 연다고 본 날 */
   krLate?: Record<string, string>;
   krFetchedAt?: string;
   krError?: string;
+  /** 받은 출처 이름 (토스증권 등) */
+  krBy?: string;
+  us?: Record<string, boolean>;
+  usHours?: Record<string, Hours>;
+  usFetchedAt?: string;
+  usError?: string;
+  usBy?: string;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -178,16 +189,15 @@ function closedInfo(market: Market, date: string, e: Env): DayInfo | null {
   if (isWeekend(date)) return { date, open: false, source: "weekend" };
   if (extraClosed(e)[market].includes(date)) return { date, open: false, source: "manual", name: "임시 휴장" };
   const y = Number(date.slice(0, 4));
-  if (market === "US") {
-    const n = usHolidays(y).get(date);
-    return n ? { date, open: false, source: "rule", name: n } : null;
-  }
-  const kis = loadCalendar(e).kr?.[date];
-  const n = krHolidays(y).get(date);
-  if (kis === false) return { date, open: false, source: "kis", name: n };
-  if (kis === true) return null;
+  const api = apiOpen(market, date, e);
+  const n = market === "US" ? usHolidays(y).get(date) : krHolidays(y).get(date);
+  if (api === false) return { date, open: false, source: "api", name: n };
+  if (api === true) return null;
   return n ? { date, open: false, source: "rule", name: n } : null;
 }
+
+const apiOpen = (market: Market, date: string, e: Env) => (market === "KR" ? loadCalendar(e).kr : loadCalendar(e).us)?.[date];
+const apiHours = (market: Market, date: string, e: Env) => (market === "KR" ? loadCalendar(e).krHours : loadCalendar(e).usHours)?.[date];
 
 export const LATE_OPEN = "10:00", LATE_CLOSE = "16:30";
 
@@ -195,11 +205,14 @@ export const LATE_OPEN = "10:00", LATE_CLOSE = "16:30";
 export function tradingDay(market: Market, date: string, e: Env = process.env): DayInfo {
   const closed = closedInfo(market, date, e);
   if (closed) return closed;
-  const src: DayInfo["source"] = market === "KR" && loadCalendar(e).kr?.[date] === true ? "kis" : "rule";
+  const api = apiOpen(market, date, e) === true;
+  const src: DayInfo["source"] = api ? "api" : "rule";
+  if (market === "KR" && lateOpenDays(e).includes(date)) return { date, open: true, source: "manual", openAt: LATE_OPEN, closeAt: LATE_CLOSE, name: "늦은 개장" };
+  const h = api ? apiHours(market, date, e) : undefined;
+  if (h?.openAt || h?.closeAt) return { date, open: true, source: src, ...h, name: h.openAt ? "늦은 개장" : "조기 마감" };
+  if (market === "KR" && loadCalendar(e).krLate?.[date]) return { date, open: true, source: src, openAt: LATE_OPEN, closeAt: LATE_CLOSE, name: "늦은 개장" };
+  if (h) return { date, open: true, source: src };
   if (market === "US" && usEarlyClose(date)) return { date, open: true, source: src, closeAt: "13:00", name: "조기 마감" };
-  if (market === "KR" && (lateOpenDays(e).includes(date) || loadCalendar(e).krLate?.[date])) {
-    return { date, open: true, source: lateOpenDays(e).includes(date) ? "manual" : src, openAt: LATE_OPEN, closeAt: LATE_CLOSE, name: "늦은 개장" };
-  }
   if (market === "KR" && isFirstOfYear(date, e)) return { date, open: true, source: src, openAt: "10:00", name: "새해 첫 거래일" };
   return { date, open: true, source: src };
 }
@@ -229,50 +242,29 @@ export function upcomingClosed(market: Market, from: string, days: number, e: En
   return out;
 }
 
-const ymd = (d: string) => d.replace(/-/g, "");
-const fromYmd = (s: string) => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
-
-/** KIS 국내휴장일조회 (실전 앱키만 됨). 기준일부터 증권사가 주는 만큼 */
-export async function fetchKrDays(client: KisClient, from: string, pages = 3): Promise<Record<string, boolean>> {
-  const out: Record<string, boolean> = {};
-  let nk = "", fk = "", cont = "";
-  for (let p = 0; p < pages; p++) {
-    const { body, trCont } = await client.call({
-      method: "GET",
-      path: "/uapi/domestic-stock/v1/quotations/chk-holiday",
-      trId: "CTCA0903R",
-      query: { BASS_DT: ymd(from), CTX_AREA_NK: nk, CTX_AREA_FK: fk },
-      trCont: cont,
-    });
-    for (const r of ((body.output as any[]) ?? [])) {
-      const d = String(r?.bass_dt ?? "");
-      if (/^\d{8}$/.test(d)) out[fromYmd(d)] = String(r.opnd_yn).toUpperCase() === "Y";
-    }
-    if (trCont !== "M" && trCont !== "F") break;
-    nk = String(body.ctx_area_nk ?? "").trim(); fk = String(body.ctx_area_fk ?? "").trim(); cont = "N";
-    if (!nk && !fk) break;
-  }
-  return out;
-}
-
-function realCredentials(e: Env): KisCredentials | null {
-  const own = credentialsFor("real", runtimeEnv(e));
-  if (own) return own;
-  for (const u of listUsers(e)) {
-    if (u.disabled) continue;
-    const c = credentialsFor("real", kisEnvFor(u, e));
-    if (c) return c;
-  }
-  return null;
-}
-
 const kstDate = (now: number) => new Date(now + 9 * 3600_000).toISOString().slice(0, 10);
+const nyDate = (now: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(now));
 const RETRY_MS = 30 * 60_000;
 let lastTry = 0;
 let inflight: Promise<CalendarFile> | null = null;
 
-/** 한국 휴장일을 하루 한 번 증권사에서 받아 둠. 실패해도 규칙표로 계속 돌아감 */
-export async function refreshKrCalendar(e: Env = process.env, opts: { now?: number; force?: boolean; client?: KisClient } = {}): Promise<CalendarFile> {
+type RefreshOpts = { now?: number; force?: boolean; /** 테스트용: 한국투자증권 클라이언트 하나만 씀 */ client?: KisClient; sources?: MarketData[] };
+
+const sourcesOf = (e: Env, o: { client?: KisClient; sources?: MarketData[] }) => o.sources ?? (o.client ? [kisMarket(o.client)] : marketSources(e));
+
+function merge(prev: Record<string, boolean> | undefined, hours: Record<string, Hours> | undefined, days: MarketDay[], keepFrom: string) {
+  const open = { ...(prev ?? {}) }, h = { ...(hours ?? {}) };
+  for (const d of days) {
+    open[d.date] = d.open;
+    if (d.open && d.timed) h[d.date] = { ...(d.openAt ? { openAt: d.openAt } : {}), ...(d.closeAt ? { closeAt: d.closeAt } : {}) };
+    else delete h[d.date];
+  }
+  const keep = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([d]) => d >= keepFrom).sort(([a], [b]) => a.localeCompare(b)));
+  return { open: keep(open), hours: keep(h) };
+}
+
+/** 한국·미국 장 운영을 하루 한 번 증권사에서 받아 둠. 실패해도 규칙표로 계속 돌아감 */
+export async function refreshCalendar(e: Env = process.env, opts: RefreshOpts = {}): Promise<CalendarFile> {
   const now = opts.now ?? Date.now();
   const cur = loadCalendar(e);
   const today = kstDate(now);
@@ -281,27 +273,31 @@ export async function refreshKrCalendar(e: Env = process.env, opts: { now?: numb
   if (inflight) return inflight;
   lastTry = now;
   inflight = (async () => {
-    try {
-      const cred = opts.client ? null : realCredentials(e);
-      const client = opts.client ?? (cred ? getClient(cred) : null);
-      if (!client) {
-        const next = { ...cur, krError: "실전 앱키가 없어 규칙표로 판단합니다." };
-        saveCalendar(next, e);
-        return next;
+    const sources = sourcesOf(e, opts);
+    const next: CalendarFile = { ...cur };
+    const at = new Date(now).toISOString();
+    for (const market of ["KR", "US"] as const) {
+      const from = market === "KR" ? today : nyDate(now);
+      const k = market === "KR" ? { open: "kr", hours: "krHours", at: "krFetchedAt", err: "krError", by: "krBy" } as const : { open: "us", hours: "usHours", at: "usFetchedAt", err: "usError", by: "usBy" } as const;
+      try {
+        const r = await firstOk(sources, "calendar", async (fn) => {
+          const days = await fn(market, from);
+          if (!days.length) throw new Error("빈 응답");
+          return days;
+        });
+        const m = merge(cur[k.open], cur[k.hours], r.value, addDays(from, -400));
+        Object.assign(next, { [k.open]: m.open, [k.hours]: m.hours, [k.at]: at, [k.err]: undefined, [k.by]: r.by.label });
+      } catch (err) {
+        if (market === "US" && !sources.some((s) => s.id !== "kis")) continue;
+        const msg = (err as Error).message;
+        next[k.err] = /API 키가 없습니다/.test(msg) ? "증권사 API 키가 없어 규칙표로 판단합니다." : `휴장일 조회 실패: ${msg}`;
       }
-      const days = await fetchKrDays(client, today);
-      if (!Object.keys(days).length) throw new Error("빈 응답");
-      const keepFrom = addDays(today, -400);
-      const kr = Object.fromEntries(Object.entries({ ...(cur.kr ?? {}), ...days }).filter(([d]) => d >= keepFrom).sort(([a], [b]) => a.localeCompare(b)));
-      const next: CalendarFile = { ...loadCalendar(e), kr, krFetchedAt: new Date(now).toISOString(), krError: undefined };
-      saveCalendar(next, e);
-      return next;
-    } catch (err) {
-      const next = { ...cur, krError: `휴장일 조회 실패: ${(err as Error).message}` };
-      try { saveCalendar(next, e); } catch { }
-      return next;
-    } finally { inflight = null; }
-  })();
+    }
+    const latest = loadCalendar(e);
+    const out = { ...next, krLate: latest.krLate };
+    try { saveCalendar(out, e); } catch { }
+    return out;
+  })().finally(() => { inflight = null; });
   return inflight;
 }
 
@@ -311,21 +307,22 @@ const PROBE = "005930";
 const probeDone = new Set<string>();
 let started: { date: string; at: number; v: boolean } | null = null;
 
-async function krVolume(e: Env, client?: KisClient): Promise<number | null> {
-  const c = client ?? (() => { const q = quoteCredentials(runtimeEnv(e)) ?? realCredentials(e); return q ? getClient(q) : null; })();
-  if (!c) return null;
-  return (await kisQuote(c, PROBE)).volume;
+type ProbeOpts = { now?: number; client?: KisClient; sources?: MarketData[] };
+
+async function krVolume(e: Env, date: string, o: ProbeOpts): Promise<number | null> {
+  const r = await firstOk(sourcesOf(e, o), "dayVolume", (fn) => fn(PROBE, date)).catch(() => null);
+  return r ? r.value : null;
 }
 
 /** 한국 장 시작 1분 뒤에도 거래가 없으면(수능일·전산 장애) 그날은 늦게 연다고 적어 둠 */
-export async function detectLateOpen(e: Env = process.env, opts: { now?: number; client?: KisClient } = {}): Promise<boolean | null> {
+export async function detectLateOpen(e: Env = process.env, opts: ProbeOpts = {}): Promise<boolean | null> {
   const now = opts.now ?? Date.now();
   const k = new Date(now + 9 * 3600_000).toISOString();
   const date = k.slice(0, 10), hm = k.slice(11, 16);
   if (hm < "09:01" || hm >= "09:30" || probeDone.has(date)) return null;
   const t = tradingDay("KR", date, e);
   if (!t.open || t.openAt) { probeDone.add(date); return null; }
-  const vol = await krVolume(e, opts.client).catch(() => null);
+  const vol = await krVolume(e, date, opts);
   if (vol == null) return null;
   probeDone.add(date);
   if (vol > 0) return false;
@@ -335,11 +332,11 @@ export async function detectLateOpen(e: Env = process.env, opts: { now?: number;
 }
 
 /** 오늘 한국 장에서 거래가 시작됐는지 (1분 동안 기억). 모르면 null */
-export async function krTradingStarted(e: Env = process.env, opts: { now?: number; client?: KisClient } = {}): Promise<boolean | null> {
+export async function krTradingStarted(e: Env = process.env, opts: ProbeOpts = {}): Promise<boolean | null> {
   const now = opts.now ?? Date.now();
   const date = kstDate(now);
   if (started && started.date === date && (started.v || now - started.at < 60_000)) return started.v;
-  const vol = await krVolume(e, opts.client).catch(() => null);
+  const vol = await krVolume(e, date, opts);
   if (vol == null) return null;
   started = { date, at: now, v: vol > 0 };
   return started.v;

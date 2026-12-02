@@ -1,7 +1,7 @@
 /**
  * 종목 목록(코드·이름) 저장과 이름 검색 (서버 전용).
  *
- * 받는 곳: 한국투자증권 종목 마스터 파일 (로그인·앱키 없이 공개로 받을 수 있는 zip)
+ * 받는 곳: 토스증권 전체 종목 조회(키가 있을 때) → 안 되면 한국투자증권 종목 마스터 파일 (로그인·앱키 없이 공개로 받을 수 있는 zip)
  *   https://new.real.download.dws.co.kr/common/master/kospi_code.mst.zip  (KOSPI 주식·ETF·ETN·리츠 등)
  *   https://new.real.download.dws.co.kr/common/master/kosdaq_code.mst.zip (KOSDAQ)
  * 저장 위치: {설정 폴더}/stocks.json  — 7일이 지나면 검색할 때 뒤에서 새로 받음. 설정 화면에서 바로 받을 수도 있음
@@ -15,6 +15,7 @@ import zlib from "zlib";
 import iconv from "iconv-lite";
 import { configDir } from "../settings/store";
 import { fetchUsMarket } from "../data/usMaster";
+import { firstOk, type MarketData } from "../market/provider";
 
 export interface StockEntry {
   code: string;
@@ -35,6 +36,8 @@ export interface StockStore {
   /** 마지막으로 받기 실패한 이유 */
   error?: string;
   errorAt?: string;
+  /** 시장별로 받은 곳 (토스증권 / 한국투자증권) */
+  by?: Record<string, string>;
 }
 
 const REFRESH_MS = 7 * 864e5;
@@ -207,7 +210,7 @@ export function loadStore(e: Env = process.env): StockStore {
   const file = stocksPath(e);
   try {
     const raw = JSON.parse(fs.readFileSync(file, "utf8"));
-    return { updated: raw.updated, entries: Array.isArray(raw.entries) ? raw.entries : [], custom: Array.isArray(raw.custom) ? raw.custom : [], error: raw.error, errorAt: raw.errorAt };
+    return { updated: raw.updated, entries: Array.isArray(raw.entries) ? raw.entries : [], custom: Array.isArray(raw.custom) ? raw.custom : [], error: raw.error, errorAt: raw.errorAt, by: raw.by };
   } catch { return { entries: [], custom: [] }; }
 }
 
@@ -234,12 +237,23 @@ export function allStocks(e: Env = process.env): { store: StockStore; all: Stock
 
 let inflight: Promise<StockStore> | null = null;
 
-/** 마스터 파일을 새로 받아 저장. 일부 시장만 실패하면 그 시장은 예전 목록을 유지 */
-export function refreshStocks(e: Env = process.env, f: typeof fetch = fetch, providers: Provider[] = PROVIDERS): Promise<StockStore> {
+/** 시장마다 증권사 API(토스증권) 먼저, 안 되면 마스터 파일. 일부 시장만 실패하면 그 시장은 예전 목록을 유지 */
+export function refreshStocks(e: Env = process.env, f: typeof fetch = fetch, providers: Provider[] = PROVIDERS, sources?: MarketData[]): Promise<StockStore> {
   if (inflight) return inflight;
   inflight = (async () => {
     const old = loadStore(e);
-    const got = await Promise.allSettled(providers.map((p) => p.load(f)));
+    const api = sources ?? (await import("../market/sources")).marketSources(e);
+    const by: Record<string, string> = {};
+    const got = await Promise.allSettled(providers.map(async (p) => {
+      try {
+        const r = await firstOk(api, "stocks", (fn) => fn(p.label));
+        by[p.label] = r.by.label;
+        return r.value;
+      } catch { /* 키가 없거나 실패 → 마스터 파일 */ }
+      const rows = await p.load(f);
+      by[p.label] = "한국투자증권";
+      return rows;
+    }));
     const entries: StockEntry[] = [];
     const errors: string[] = [];
     got.forEach((r, i) => {
@@ -257,6 +271,7 @@ export function refreshStocks(e: Env = process.env, f: typeof fetch = fetch, pro
       ...old,
       entries: ok ? entries : old.entries,
       updated: ok ? now : old.updated,
+      by: { ...(old.by ?? {}), ...by },
       error: errors.length ? errors.join(" / ") : undefined,
       errorAt: errors.length ? now : undefined,
     };

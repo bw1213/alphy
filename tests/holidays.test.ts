@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach } from "vitest";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { detectLateOpen, fetchKrDays, krTradingStarted, prevTradingDay, refreshKrCalendar, resetCalendarRetry, resetProbe, tradingDay, upcomingClosed } from "@/lib/market/holidays";
+import { detectLateOpen, fetchKrDays, krTradingStarted, prevTradingDay, refreshCalendar, resetCalendarRetry, resetProbe, tradingDay, upcomingClosed } from "@/lib/market/holidays";
 import { sessionOn } from "@/lib/auto/calendar";
 import { krSession, US_SESSION } from "@/lib/auto/session";
 import { pickReport } from "@/lib/auto/morning";
@@ -47,8 +47,8 @@ describe("한국 휴장일", () => {
   });
   it("증권사 조회 결과가 규칙표보다 우선, 직접 넣은 휴장일도 반영", () => {
     fs.writeFileSync(path.join(env.ALPHY_CONFIG_DIR, "market-calendar.json"), JSON.stringify({ kr: { "2026-12-25": true, "2026-12-30": false } }));
-    expect(tradingDay("KR", "2026-12-25", env)).toMatchObject({ open: true, source: "kis" });
-    expect(tradingDay("KR", "2026-12-30", env)).toMatchObject({ open: false, source: "kis" });
+    expect(tradingDay("KR", "2026-12-25", env)).toMatchObject({ open: true, source: "api" });
+    expect(tradingDay("KR", "2026-12-30", env)).toMatchObject({ open: false, source: "api" });
     updateSettings((s) => { s.auto.extraClosed = { KR: ["2026-12-29"], US: [] }; }, env);
     expect(tradingDay("KR", "2026-12-29", env)).toMatchObject({ open: false, source: "manual" });
     expect(upcomingClosed("KR", "2026-12-28", 4, env).map((d) => d.date)).toEqual(["2026-12-29", "2026-12-30", "2026-12-31"]);
@@ -87,12 +87,12 @@ describe("증권사 휴장일 조회", () => {
   it("하루 한 번만 받고, 실패하면 규칙표로", async () => {
     const now = Date.parse("2026-11-21T00:00:00Z");
     const { client, calls } = fake([{ rows: [["20261121", "N"], ["20261123", "Y"]], cont: "D" }]);
-    const c = await refreshKrCalendar(env, { now, client });
+    const c = await refreshCalendar(env, { now, client });
     expect(c.kr?.["2026-11-23"]).toBe(true);
-    await refreshKrCalendar(env, { now: now + 3600_000, client });
+    await refreshCalendar(env, { now: now + 3600_000, client });
     expect(calls.length).toBe(1);
     const bad: any = { env: "real", call: async () => { throw new Error("네트워크"); } };
-    const r = await refreshKrCalendar(env, { now: now + 864e5, client: bad, force: true });
+    const r = await refreshCalendar(env, { now: now + 864e5, client: bad, force: true });
     expect(r.krError).toMatch(/네트워크/);
     expect(r.kr?.["2026-11-23"]).toBe(true);
     expect(tradingDay("KR", "2026-12-25", env)).toMatchObject({ open: false, source: "rule" });
@@ -131,7 +131,7 @@ describe("늦은 개장 (수능일 등)", () => {
     expect(tradingDay("KR", "2027-11-18", env)).toMatchObject({ openAt: "10:00", source: "manual" });
     await detectLateOpen(env, { now: at("09:01"), client: quote(0).client });
     const fake: any = { env: "real", call: async () => ({ body: { output: [{ bass_dt: "20261119", opnd_yn: "Y" }] }, trCont: "" }) };
-    await refreshKrCalendar(env, { now: at("09:05"), client: fake, force: true });
+    await refreshCalendar(env, { now: at("09:05"), client: fake, force: true });
     expect(tradingDay("KR", "2026-11-19", env).openAt).toBe("10:00");
   });
   it("거래 시작 여부는 1분 기억", async () => {
