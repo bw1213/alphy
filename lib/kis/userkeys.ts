@@ -15,7 +15,7 @@ import fs from "fs";
 import path from "path";
 import { DEFAULT_AUTO_LIMIT, DEFAULT_ORDER_LIMIT, loadSettings, serverRealLock, type AutoLimit, runtimeEnv, type KisEnvName, type KisKeySet, type OrderLimit, type Settings, type KisAccount, cleanKisAccounts } from "../settings/store";
 import { open, seal } from "../settings/secretbox";
-import { ensureUserDir, KIS_ID, OWNER_ID, userDir } from "../settings/userdir";
+import { ensureUserDir, isTossId, KIS_ID, OWNER_ID, userDir } from "../settings/userdir";
 import type { User } from "../settings/users";
 
 type Env = Record<string, string | undefined>;
@@ -83,11 +83,20 @@ export function kisAccountName(user: string, acct: string, e: Env = process.env)
   return extraKisAccounts(user, e).find((a) => a.id === acct)?.name ?? acct;
 }
 
+/** 토스증권 계좌의 Client ID·Secret·계좌번호. 토스 계좌가 아니거나 키가 없으면 null */
+export function tossAccountFor(user: string, acct: string | undefined, e: Env = process.env): { clientId: string; clientSecret: string; account: string } | null {
+  if (!isTossId(acct)) return null;
+  const a = extraKisAccounts(user, e).find((x) => x.id === acct && x.broker === "toss");
+  const clientId = v(a?.appKey), clientSecret = v(a?.appSecret);
+  return clientId && clientSecret ? { clientId, clientSecret, account: v(a?.account) ?? "" } : null;
+}
+
 /** lib/kis/config.ts 함수들에 넘길 값 묶음 (그 사람의 키·주문 대상·실전 잠금). acct 는 더 붙인 계좌 id */
 export function kisEnvFor(u: Pick<User, "id" | "realOrders" | "totpSecret">, e: Env = process.env, acct: string = KIS_ID): Env {
   if (acct !== KIS_ID) {
     const a = extraKisAccounts(u.id, e).find((x) => x.id === acct);
-    if (!a) throw new Error("그 한국투자증권 계좌를 찾지 못했습니다. 설정 화면에서 확인하세요.");
+    if (!a) throw new Error("그 계좌를 찾지 못했습니다. 설정 화면에서 확인하세요.");
+    if (a.broker === "toss") return { KIS_TRADE_ENV: "real", KIS_ALLOW_REAL_ORDERS: realLock(u, e).open ? "yes" : undefined };
     const P = a.env === "real" ? "KIS_REAL_" : "KIS_MOCK_";
     return {
       [`${P}APP_KEY`]: v(a.appKey), [`${P}APP_SECRET`]: v(a.appSecret), [`${P}ACCOUNT`]: v(a.account),

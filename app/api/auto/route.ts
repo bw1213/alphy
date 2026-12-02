@@ -7,7 +7,7 @@ import { cleanPlan, keepRealConfirm, loadLog, loadPlan, planKind, savePlan } fro
 import { loadPerf, perfFor, rebase, resetBase, savePerf, summarize } from "@/lib/auto/perf";
 import { loadNotify } from "@/lib/auto/telegram";
 import { checkPassword, clientIp, loginBlockedFor, recordFail } from "@/lib/settings/auth";
-import { tradeCredentialsFor } from "@/lib/kis/access";
+import { checkTradeReady } from "@/lib/kis/access";
 import { accountSnapshot, tagFor, eveningFor, eveningTime, loadState, MIX_TIME, morningTimes } from "@/lib/auto/scheduler";
 import { formatDay, loadDay, loadDays, saveDay, stopDay } from "@/lib/auto/morning";
 import { brokerFor } from "@/lib/auto/broker";
@@ -34,7 +34,7 @@ const runJobs = namedJobs<EveningReport>("auto-run");
 /** 요청의 계좌 id (없으면 기본 계좌). 내 계좌가 아니면 에러 */
 function acctOf(userId: string, raw: unknown): string {
   const id = String(raw ?? "").trim() || KIS_ID;
-  if (!kisAccountIds(userId).includes(id)) throw new Error("그 한국투자증권 계좌를 찾지 못했습니다.");
+  if (!kisAccountIds(userId).includes(id)) throw new Error("그 계좌를 찾지 못했습니다.");
   return id;
 }
 
@@ -67,7 +67,7 @@ export async function GET(req: Request) {
   const days = loadDays(user.id, process.env, acct);
   const perf = plan ? perfFor(loadPerf(user.id, process.env, acct), plan, account) : null;
   let lock: string | null = null;
-  if (account === "real") { try { tradeCredentialsFor(user, process.env, acct); } catch (e) { lock = (e as Error).message; } }
+  if (account === "real") { try { checkTradeReady(user, process.env, acct); } catch (e) { lock = (e as Error).message; } }
   return NextResponse.json({
     perf: perf ? { base: perf.base ?? null, budget: perf.budget, env: perf.env ?? account, points: perf.points.slice(-250), summary: summarize(perf) } : null,
     real: {
@@ -175,7 +175,7 @@ export async function POST(req: Request) {
         if (loginBlockedFor(ip, Date.now(), user.id) > 0) return NextResponse.json({ error: "여러 번 틀려서 잠겼습니다. 잠시 뒤에 다시 하세요." }, { status: 429 });
         if (!checkPassword(String(body.password ?? ""), process.env, user.id)) { recordFail(ip, Date.now(), user.id); return NextResponse.json({ error: "비밀번호가 틀렸습니다." }, { status: 401 }); }
         if (tradeEnv(kisEnvFor(user, process.env, acct)) !== "real") return NextResponse.json({ error: acct === KIS_ID ? "주문 계좌가 모의투자입니다. 먼저 설정에서 주문 대상을 실전으로 바꾸세요." : "이 계좌는 모의투자 계좌입니다." }, { status: 400 });
-        tradeCredentialsFor(user, process.env, acct); // 실전 잠금이 걸려 있으면 이유와 함께 오류
+        checkTradeReady(user, process.env, acct); // 실전 잠금이 걸려 있으면 이유와 함께 오류
         const cap = autoLimitFor(user.id).realBudget;
         if (cap > 0 && plan.budget > cap) return NextResponse.json({ error: `운용 금액이 실전 운용 금액 상한(${cap.toLocaleString("ko-KR")}원)을 넘습니다.` }, { status: 400 });
         const at = new Date().toISOString();

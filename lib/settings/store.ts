@@ -19,12 +19,16 @@ export type DataSource = "naver" | "kis" | "csv" | "synthetic";
 export interface KisKeySet { appKey?: string; appSecret?: string; account?: string }
 
 /** 기본 계좌(real·mock) 말고 더 붙인 한국투자증권 계좌. 계좌마다 앱키가 따로 나옴 */
-export interface KisAccount extends KisKeySet { id: string; name: string; env: KisEnvName }
+/** 더 붙인 자동 매매 계좌. broker "toss" 면 appKey·appSecret 은 토스증권 Client ID·Secret, 늘 실전 */
+export interface KisAccount extends KisKeySet { id: string; name: string; env: KisEnvName; broker?: "toss" }
 
 export function cleanKisAccounts(x: unknown): KisAccount[] {
   if (!Array.isArray(x)) return [];
-  return x.filter((a) => a && typeof a.id === "string" && /^kis-[a-z0-9]{4,12}$/.test(a.id))
-    .map((a) => ({ id: a.id, name: String(a.name ?? "").slice(0, 30) || "한국투자증권", env: a.env === "real" ? "real" as const : "mock" as const, appKey: a.appKey, appSecret: a.appSecret, account: a.account }));
+  return x.filter((a) => a && typeof a.id === "string" && /^(kis|toss)-[a-z0-9]{4,12}$/.test(a.id))
+    .map((a) => {
+      const toss = a.id.startsWith("toss-");
+      return { id: a.id, name: String(a.name ?? "").slice(0, 30) || (toss ? "토스증권" : "한국투자증권"), env: toss || a.env === "real" ? "real" as const : "mock" as const, appKey: a.appKey, appSecret: a.appSecret, account: a.account, ...(toss ? { broker: "toss" as const } : {}) };
+    });
 }
 
 export interface BacktestDefaults {

@@ -25,5 +25,5 @@ export default function AccountsPage() {
     return () => window.removeEventListener("popstate", back);
   }, []);
   if (id === null) return null;
-  return id === KIS || /^kis-[a-z0-9]+$/.test(id) ? <AutoAccount key={id} acct={id} onSwitch={go} /> : <ManualAccount key="manual" onSwitch={go} />;
+  return id === KIS || /^(kis|toss)-[a-z0-9]+$/.test(id) ? <AutoAccount key={id} acct={id} onSwitch={go} /> : <ManualAccount key="manual" onSwitch={go} />;
 }

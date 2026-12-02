@@ -5,7 +5,7 @@ import { serverRealLock, settingsPath, type BacktestDefaults, type DataSource, t
 type Env = Record<string, string | undefined>;
 
 export interface FieldView { set: boolean; hint?: string }
-export interface KisAccountView { id: string; name: string; env: KisEnvName; appKey: FieldView; appSecret: FieldView; account: FieldView }
+export interface KisAccountView { id: string; name: string; env: KisEnvName; broker?: "toss"; appKey: FieldView; appSecret: FieldView; account: FieldView }
 export interface SettingsView {
   kis: Record<KisEnvName, { appKey: FieldView; appSecret: FieldView; account: FieldView }> & {
     tradeEnv: { value: KisEnvName };
@@ -30,7 +30,11 @@ const keyField = (v: string | undefined, f: keyof KisKeySet): FieldView => {
 };
 
 export const kisAccountsView = (list: KisAccount[] = []): KisAccountView[] =>
-  list.map((a) => ({ id: a.id, name: a.name, env: a.env, appKey: keyField(a.appKey, "appKey"), appSecret: keyField(a.appSecret, "appSecret"), account: keyField(a.account, "account") }));
+  list.map((a) => ({
+    id: a.id, name: a.name, env: a.env, ...(a.broker ? { broker: a.broker } : {}),
+    appKey: keyField(a.appKey, "appKey"), appSecret: keyField(a.appSecret, "appSecret"),
+    account: a.broker === "toss" ? (a.account ? { set: true, hint: `${a.account.slice(0, 3)}****${a.account.slice(-2)}` } : { set: false }) : keyField(a.account, "account"),
+  }));
 
 export function settingsView(s: Settings, e: Env = process.env): SettingsView {
   const field = (env: KisEnvName, f: keyof KisKeySet): FieldView => keyField(s.kis[env][f], f);
