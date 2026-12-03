@@ -178,11 +178,13 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.lb  모멘텀 재는 법: 0 = 1·3·6·12개월 평균, 1 = 최근에 무게(1개월×12·3개월×4·6개월×2·12개월 ÷ 19),
 //       2 = 3·6·12개월 평균, 3 = 6개월, 4 = 12개월(최근 1개월 빼고)
 // p.minMom 이 모멘텀(%) 이하인 종목 몫은 현금(또는 피난처)
-// p.wmode 0 = 고른 종목마다 1/topK 씩, 1 = 고른 종목 안에서 덜 출렁이는 종목에 더 많이 (합계는 같음)
+// p.wmode 0 = 고른 종목마다 1/topK 씩, 1 = 고른 종목 안에서 덜 출렁이는 종목에 더 많이, 2 = 서로 같이 움직이는 정도까지 따져 위험이 고르게 나뉘게 (합계는 같음)
 // p.safe  1 = 현금으로 남는 몫을 '피난처'(60일 변동성이 가장 낮은 종목, 3개월 수익률이 0보다 클 때만)에 넣음
 // p.canary 0보다 크면: 모멘텀이 0보다 큰 종목이 전체의 p.canary% 미만일 때 주식 몫을 p.cut% 로 줄임
 // p.volT  0보다 크면: 고른 비중의 최근 p.volDays일(기본 60) 변동성이 연 p.volT% 를 넘으면 그만큼 줄임
 // p.dvol  1 = 변동성을 평균보다 떨어진 날만으로 계산(하락 변동성, 전체 변동성과 같은 크기로 맞춤)
+// p.vens  1 = 변동성을 60·90·126일로 각각 재서 줄이는 비율을 평균 (p.volDays 대신)
+// p.every 1보다 크면 그 달 수(2 = 두 달, 3 = 분기)마다만 다시 고르고, 그 사이 달에는 들고 있는 그대로 둠. p.offset 으로 시작 달을 옮김
 // p.ens   1 = 설정 하나 대신 네 가지(모멘텀 재는 법 0·2 × 보유 종목 수 topK·topK-1)로 각각 고른 비중의 평균 (p.lb 는 안 씀)
 // p.flatDaily N = 현금만 있거나 금리 ETF만 들고 있으면 월말까지 기다리지 않고 N 영업일마다 다시 계산 (1 매일, 5 매주, 10 2주. 종목을 사면 다시 월말에만)
 // p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
@@ -217,6 +219,18 @@ const one = (lb, K) => {
   if (p.wmode === 1 && picks.length > 1 && picks.every((t) => Number.isFinite(vol(t)) && vol(t) > 0)) {
     const iv = picks.map((t) => 1 / vol(t)), s = iv.reduce((x, y) => x + y, 0);
     picks.forEach((t, k) => { w[t] = (iv[k] / s) * slot * picks.length; });
+  } else if (p.wmode === 2 && picks.length > 1 && picks.every((t) => ctx.history(t, 61).length === 61)) {
+    const r = picks.map((t) => { const h = ctx.history(t, 61); return h.slice(1).map((v, i) => v / h[i] - 1); });
+    const mu = r.map((a) => a.reduce((x, y) => x + y, 0) / 60);
+    const C = r.map((a, i) => r.map((b, j) => a.reduce((s, v, k) => s + (v - mu[i]) * (b[k] - mu[j]), 0) / 59));
+    let x = picks.map((_, i) => 1 / Math.sqrt(C[i][i]));
+    for (let it = 0; it < 100; it++) {
+      const cx = C.map((row) => row.reduce((s, v, j) => s + v * x[j], 0));
+      x = x.map((xi, i) => Math.sqrt(xi / Math.max(cx[i], 1e-12)));
+      const sx = x.reduce((a, b) => a + b, 0);
+      x = x.map((v) => v / sx);
+    }
+    picks.forEach((t, k) => { w[t] = x[k] * slot * picks.length; });
   } else for (const t of picks) w[t] = slot;
   let scale = 1;
   if (p.canary > 0) {
@@ -224,7 +238,9 @@ const one = (lb, K) => {
     if (up < p.canary) scale = p.cut / 100;
   }
   if (p.volT > 0 && picks.length) {
-    const n = p.volDays > 1 ? p.volDays : 60, h = picks.map((t) => ctx.history(t, n + 1));
+    let acc = 0, cnt = 0;
+    for (const n of p.vens === 1 ? [60, 90, 126] : [p.volDays > 1 ? p.volDays : 60]) {
+    const h = picks.map((t) => ctx.history(t, n + 1));
     if (h.every((x) => x.length === n + 1)) {
       const r = [];
       for (let i = 1; i <= n; i++) r.push(picks.reduce((s, t, k) => s + w[t] * (h[k][i] / h[k][i - 1] - 1), 0));
@@ -232,8 +248,11 @@ const one = (lb, K) => {
       const sd = p.dvol === 1
         ? Math.sqrt((2 * r.reduce((a, b) => a + Math.min(b - m, 0) ** 2, 0)) / n) * Math.sqrt(252) * 100
         : Math.sqrt(r.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1)) * Math.sqrt(252) * 100;
-      if (sd > p.volT) scale = Math.min(scale, p.volT / sd);
+      acc += sd > p.volT ? p.volT / sd : 1;
+      cnt++;
     }
+    }
+    if (cnt) scale = Math.min(scale, acc / cnt);
   }
   for (const t of Object.keys(w)) w[t] *= scale;
   let safe = null;
@@ -244,6 +263,14 @@ const one = (lb, K) => {
   }
   return { w, ranked, picks, scale, safe };
 };
+if (p.every > 1) {
+  const mi = Number(ctx.date.slice(0, 4)) * 12 + Number(ctx.date.slice(5, 7)) - 1 + (p.offset || 0);
+  if (mi % p.every !== 0 && ctx.held().length) {
+    const keep = {};
+    for (const t of ctx.held()) { keep[t] = ctx.weight(t); ctx.notes[t] = \`\${p.every}달마다 바꿈: 이번 달은 그대로\`; }
+    return keep;
+  }
+}
 if (p.ens === 1) {
   const ks = [...new Set([p.topK, Math.max(1, p.topK - 1)])];
   const runs = [0, 2].flatMap((lb) => ks.map((K) => one(lb, K)));
@@ -428,12 +455,15 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "topK", label: "보유 종목 수", default: 3, min: 1, max: 10 },
       { key: "minMom", label: "이 모멘텀(%) 이하는 현금", default: 0, min: -20, max: 20, step: 1 },
       { key: "lb", label: "모멘텀 재는 법(0 1·3·6·12 평균, 1 최근 무게, 2 3·6·12, 3 6개월, 4 12개월-1)", default: 0, min: 0, max: 4 },
-      { key: "wmode", label: "비중(0 같게, 1 덜 출렁이는 쪽 더)", default: 0, min: 0, max: 1 },
+      { key: "wmode", label: "비중(0 같게, 1 덜 출렁이는 쪽 더, 2 위험 고르게)", default: 0, min: 0, max: 2 },
       { key: "safe", label: "남는 몫을 피난처에(0 끔, 1 켬)", default: 0, min: 0, max: 1 },
       { key: "canary", label: "오르는 종목 비율 기준(%, 0 = 끔)", default: 0, min: 0, max: 100, step: 5 },
       { key: "cut", label: "기준 밑일 때 주식 몫(%)", default: 50, min: 0, max: 100, step: 10 },
       { key: "volT", label: "변동성 목표(연 %, 0 = 끔)", default: 0, min: 0, max: 200, step: 5 },
       { key: "volDays", label: "변동성 목표에 쓰는 기간(일)", default: 60, min: 20, max: 250, step: 5 },
+      { key: "vens", label: "변동성 기간 60·90·126 평균 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
+      { key: "every", label: "몇 달마다 다시 고를지", default: 1, min: 1, max: 6, step: 1 },
+      { key: "offset", label: "다시 고르는 달 옮기기", default: 0, min: 0, max: 5, step: 1 },
       { key: "dvol", label: "하락 변동성만 보기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
       { key: "ens", label: "여러 설정 평균(0 끔, 1 켬: 재는 법 0·2 × 종목 수 N·N-1)", default: 0, min: 0, max: 1 },
       { key: "flatDaily", label: "현금·금리 ETF만 있을 땐 N 영업일마다 계산(0 끔, 1 매일, 5 매주, 10 2주)", default: 0, min: 0, max: 60, step: 1 },
