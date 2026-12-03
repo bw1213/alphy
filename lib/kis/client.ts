@@ -63,7 +63,9 @@ class Lane {
   hold(until: number) { this.last = Math.max(this.last, until - this.interval); }
 }
 
-const accountLanes = new Map<string, Lane>();
+// Next.js 는 예약 실행기와 화면 API 를 따로 묶어 모듈이 둘 이상 생길 수 있어 프로세스 전체에서 하나로
+const shared = globalThis as typeof globalThis & { __alphyKisLanes?: Map<string, Lane>; __alphyKisClients?: Map<string, KisClient> };
+const accountLanes = (shared.__alphyKisLanes ??= new Map<string, Lane>());
 const accountLane = (key: string, interval: number) => {
   let l = accountLanes.get(key);
   if (!l) { l = new Lane(interval); accountLanes.set(key, l); }
@@ -191,7 +193,7 @@ export class KisClient {
   }
 }
 
-const clients = new Map<string, KisClient>();
+const clients = (shared.__alphyKisClients ??= new Map<string, KisClient>());
 
 /** 같은 앱키면 토큰·호출 간격을 함께 쓰고, 계좌번호는 부른 쪽 것을 씀 (앱키 하나로 여러 계좌를 넣은 경우) */
 export function getClient(cred: KisCredentials): KisClient {
