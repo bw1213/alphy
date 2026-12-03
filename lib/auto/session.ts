@@ -16,6 +16,7 @@ export interface Session {
 }
 
 export const US_LIMIT_BAND = 0.01;
+export const KR_BUY_BAND = 0.01;
 
 // 미국 시각은 뉴욕 기준 (서머타임 자동)
 export const US_SESSION: Session = { market: "US", orderAt: "09:32", followFrom: "09:32", buyFrom: "09:33", buyBy: "09:42", cutoff: "10:30", watchFrom: "09:35", watchUntil: "15:50", close: "16:00" };

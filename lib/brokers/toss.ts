@@ -6,8 +6,9 @@ import { getTossClient } from "../toss/client";
 import { tossMarket } from "../toss/market";
 import { tossRaw } from "../toss/reader";
 import { tossBalance, tossCancel, tossCash, tossDayOrders, tossFx, tossPlace } from "../toss/trading";
+import { krBuyLimit } from "../kis/trading";
 import { refreshCalendar, tradingDay } from "../market/holidays";
-import { US_LIMIT_BAND } from "../auto/session";
+import { KR_BUY_BAND, US_LIMIT_BAND } from "../auto/session";
 import { BUY_GAP } from "../auto/morning";
 import { quoteVia, type BrokerAdapter } from "./types";
 
@@ -41,7 +42,11 @@ export const tossBroker: BrokerAdapter = {
         return qty * price * (1 + BUY_GAP);
       },
       place: async (o) => {
-        if (!us) return tossPlace(c, t.account, o, market);
+        if (!us) {
+          if (o.side !== "buy" || o.type !== "market") return tossPlace(c, t.account, o, market);
+          const q = await quote(o.code).catch(() => 0);
+          return tossPlace(c, t.account, q > 0 ? { ...o, type: "limit", price: krBuyLimit(q, KR_BUY_BAND) } : o, market);
+        }
         const q = await quote(o.code);
         return tossPlace(c, t.account, { ...o, type: "limit", price: q * (o.side === "buy" ? 1 + US_LIMIT_BAND : 1 - US_LIMIT_BAND) }, market);
       },

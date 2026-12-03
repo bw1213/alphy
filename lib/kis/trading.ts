@@ -46,6 +46,18 @@ export function validateOrder(o: Partial<OrderRequest>): OrderRequest {
   return { code, side: o.side, qty, type, price };
 }
 
+/** 국내 주식 호가 단위 (ETF 호가 단위 1·5원에도 맞음) */
+export function krTick(price: number): number {
+  return price < 2000 ? 1 : price < 5000 ? 5 : price < 20000 ? 10 : price < 50000 ? 50 : price < 200000 ? 100 : price < 500000 ? 500 : 1000;
+}
+
+/** 현재가보다 band 만큼 높은 매수 지정가 (호가 단위로 올림). 시장가 매수는 상한가 기준으로 돈을 묶어 주문 가능 금액을 넘기 쉬움 */
+export function krBuyLimit(price: number, band: number): number {
+  const p = price * (1 + band);
+  const t = krTick(p);
+  return Math.ceil(p / t) * t;
+}
+
 export function orderBody(cano: string, acntPrdtCd: string, o: OrderRequest): Record<string, string> {
   return {
     CANO: cano,

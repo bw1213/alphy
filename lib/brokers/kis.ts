@@ -5,14 +5,14 @@ import { credentialsFor, tradeEnv } from "../kis/config";
 import { kisEnvFor } from "../kis/userkeys";
 import { kisMarket } from "../kis/marketData";
 import { buyableCash, cancelOrder, listDayOrders } from "../kis/orders";
-import { getBalance, placeOrder } from "../kis/trading";
+import { getBalance, krBuyLimit, placeOrder } from "../kis/trading";
 import { KIS_EXCHANGE } from "../kis/market";
 import { cancelUsOrder, getUsBalance, listUsOrders, ORDER_EXCHANGE, placeUsOrder, quoteExchange, usBuyableQty, usCash, usQuote, usTotalAsset, type OrderExchange } from "../kis/overseas";
 import { isTossId } from "../settings/userdir";
 import { lookupCodes } from "../stocks/master";
 import { refreshCalendar, tradingDay } from "../market/holidays";
 import { minusDays } from "../auto/time";
-import { US_LIMIT_BAND } from "../auto/session";
+import { KR_BUY_BAND, US_LIMIT_BAND } from "../auto/session";
 import { BUY_GAP, type Broker } from "../auto/morning";
 import type { KisRaw } from "../manual/value";
 import type { User } from "../settings/users";
@@ -75,14 +75,19 @@ function usTrader(u: User, e: Env, client: KisClient): Broker {
 }
 
 function krTrader(u: User, e: Env, client: KisClient): Broker {
+  const quote = quoteVia(e, u.id, kisMarket(client));
   return {
     env: client.env,
     balance: () => getBalance(client),
     buyable: (code, price) => buyableCash(client, code, price),
-    place: (o) => placeOrder(client, o),
+    place: async (o) => {
+      if (o.side !== "buy" || o.type !== "market") return placeOrder(client, o);
+      const q = await quote(o.code).catch(() => 0);
+      return placeOrder(client, q > 0 ? { ...o, type: "limit", price: krBuyLimit(q, KR_BUY_BAND) } : o);
+    },
     orders: (date) => listDayOrders(client, date),
     cancel: (o) => cancelOrder(client, o),
-    quote: quoteVia(e, u.id, kisMarket(client)),
+    quote,
     openDay: async (date) => {
       await refreshCalendar(e).catch(() => undefined);
       return tradingDay("KR", date, e).open;

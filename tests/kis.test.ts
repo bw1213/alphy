@@ -171,3 +171,15 @@ describe("kis trading", () => {
     expect(b.totalValue).toBe(1_002_200);
   });
 });
+
+describe("국내 매수 지정가", async () => {
+  const { krBuyLimit, krTick } = await import("@/lib/kis/trading");
+  it("현재가 +1%를 호가 단위로 올림", () => {
+    expect(krTick(1999)).toBe(1);
+    expect(krTick(111_000)).toBe(100);
+    expect(krBuyLimit(111_000, 0.01)).toBe(112_200);
+    expect(krBuyLimit(111_050, 0.01)).toBe(112_200);
+    expect(krBuyLimit(4_990, 0.01)).toBe(5_040);
+    expect(krBuyLimit(1_500, 0.01)).toBe(1_515);
+  });
+});

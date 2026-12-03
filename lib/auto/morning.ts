@@ -111,7 +111,7 @@ async function placeOne(it: MorningItem, b: Broker, d: MorningDay, now: number, 
     const res = await b.place({ code: it.ticker, side: it.side, qty: it.qty, type: "market" });
     if (b.env === "real") { try { lim.addUsage?.(amount); } catch { } }
     Object.assign(it, { status: "placed", orderNo: res.orderNo, orgNo: res.orgNo, placedAt: new Date(now).toISOString() });
-    d.log.push(`${hhmm(now, d.market)} ${it.side === "buy" ? "매수" : "매도"} ${withCode(it.name, it.ticker)} ${it.qty}주 ${d.market === "US" ? "지정가(현재가 ±1%)" : "시장가"} 주문 (주문번호 ${res.orderNo})`);
+    d.log.push(`${hhmm(now, d.market)} ${it.side === "buy" ? "매수" : "매도"} ${withCode(it.name, it.ticker)} ${it.qty}주 ${d.market === "US" ? "지정가(현재가 ±1%)" : it.side === "buy" ? "지정가(현재가 +1%)" : "시장가"} 주문 (주문번호 ${res.orderNo})`);
   } catch (err) {
     Object.assign(it, { status: "failed", error: (err as Error).message });
     d.log.push(`${hhmm(now, d.market)} ${withCode(it.name, it.ticker)} 주문 실패: ${(err as Error).message}`);
