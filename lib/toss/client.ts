@@ -153,7 +153,7 @@ export class TossClient {
 }
 
 /** 같은 client_id 는 토큰이 하나뿐이라 계좌가 달라도 클라이언트 하나를 같이 씀 */
-const clients = new Map<string, TossClient>();
+const clients = ((globalThis as typeof globalThis & { __alphyTossClients?: Map<string, TossClient> }).__alphyTossClients ??= new Map<string, TossClient>());
 
 export function getTossClient(cred: TossCredentials): TossClient {
   const key = `${cred.clientId}:${cred.clientSecret}`;

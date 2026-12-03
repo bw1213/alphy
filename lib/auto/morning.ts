@@ -47,6 +47,7 @@ export interface MorningDay {
   lastCheck?: number;
   notified?: boolean;
   reason?: string;
+  startTries?: number;
 }
 
 export interface Broker {

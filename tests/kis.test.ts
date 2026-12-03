@@ -93,6 +93,31 @@ describe("kis market", () => {
     const { f: f2 } = fakeFetch(() => ({ body: { rt_cd: "1", msg_cd: "APBK0013", msg1: "주문가능금액을 초과 했습니다" } }));
     await expect(client(f2).call({ method: "GET", path: "/x", trId: "T" })).rejects.toThrow(/주문가능금액.*APBK0013/);
   });
+  it("원장 초당 한도(EGW00215)도 점점 길게 쉬며 재시도", async () => {
+    let n = 0, t = 0;
+    const waits: number[] = [];
+    const { f } = fakeFetch(() => (++n <= 3
+      ? { status: 500, body: { rt_cd: "1", msg_cd: "EGW00215", msg1: "원장에서 허용 가능한 초당 거래건수를 초과하였습니다." } }
+      : { body: { rt_cd: "0" } }));
+    const c = new KisClient(credentialsFor("mock", mockEnv)!, { fetch: f, cacheDir: null, sleep: async (ms) => { waits.push(ms); t += ms; }, now: () => t, minIntervalMs: 0, accountIntervalMs: 0 });
+    await c.call({ method: "GET", path: "/x", trId: "T", query: { CANO: "1", ACNT_PRDT_CD: "01" } });
+    expect(n).toBe(4);
+    expect(waits.length).toBe(3);
+    expect(waits[1]).toBeGreaterThan(waits[0]);
+    expect(waits[2]).toBeGreaterThan(waits[1]);
+  });
+  it("같은 계좌는 앱키가 달라도 한 줄로 간격을 둠", async () => {
+    let t = 0;
+    const at: number[] = [];
+    const { f } = fakeFetch(() => { at.push(t); return { body: { rt_cd: "0" } }; });
+    const opt = { fetch: f, cacheDir: null, sleep: async (ms: number) => { t += ms; }, now: () => t, minIntervalMs: 0, accountIntervalMs: 300 };
+    const a = new KisClient({ ...credentialsFor("mock", mockEnv)!, appKey: "A" }, opt);
+    const b = new KisClient({ ...credentialsFor("mock", mockEnv)!, appKey: "B" }, opt);
+    const q = { CANO: "77777777", ACNT_PRDT_CD: "22" };
+    await Promise.all([a.call({ method: "GET", path: "/x", trId: "T", query: q }), b.call({ method: "GET", path: "/x", trId: "T", query: q })]);
+    expect(at.length).toBe(2);
+    expect(Math.abs(at[1] - at[0])).toBeGreaterThanOrEqual(300);
+  });
   it("토큰은 한 번만 발급해 재사용", async () => {
     const { f, calls } = fakeFetch(() => ({ body: { rt_cd: "0" } }));
     const c = client(f);
