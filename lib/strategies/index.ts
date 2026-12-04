@@ -187,6 +187,9 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.every 1보다 크면 그 달 수(2 = 두 달, 3 = 분기)마다만 다시 고르고, 그 사이 달에는 들고 있는 그대로 둠. p.offset 으로 시작 달을 옮김
 // p.ens   1 = 설정 하나 대신 네 가지(모멘텀 재는 법 0·2 × 보유 종목 수 topK·topK-1)로 각각 고른 비중의 평균 (p.lb 는 안 씀)
 // p.flatDaily N = 현금만 있거나 금리 ETF만 들고 있으면 월말까지 기다리지 않고 N 영업일마다 다시 계산 (1 매일, 5 매주, 10 2주. 종목을 사면 다시 월말에만)
+// p.safe  2·3 = 남는 몫을 덜 출렁이는 순으로 2·3개 피난처(3개월 수익률 0 초과)에 나눠 담음
+// p.rev   0보다 크면 3년 수익률이 가장 나쁜 종목에 p.rev% 를 담고 나머지는 그만큼 줄임
+// p.eq    0보다 크면 이 전략을 그대로 따른 가상 계좌가 최근 p.eq번 계산의 평균 아래일 때 비중을 p.ecut% 로 줄임
 // p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
 ctx.state.flatDaily = p.flatDaily > 0 ? p.flatDaily : 0;
 const R = (t, n, skip = 0) => ctx.ret(t, n, skip);
@@ -208,6 +211,31 @@ const parkRest = (w) => {
   const rest = 1 - Object.values(w).reduce((a, b) => a + b, 0);
   if (rest > 0.01) { w[park] = (w[park] ?? 0) + rest; ctx.notes[park] = \`남는 현금 \${(rest * 100).toFixed(0)}%\`; }
   return w;
+};
+const finish = (w) => {
+  if (p.rev > 0) {
+    const lag = ctx.tickers.filter((t) => ctx.close(t) > 0 && t !== park && Number.isFinite(R(t, 756))).sort((a, b) => R(a, 756) - R(b, 756))[0];
+    if (lag) {
+      const k = p.rev / 100;
+      for (const t of Object.keys(w)) w[t] *= 1 - k;
+      w[lag] = (w[lag] ?? 0) + k;
+      ctx.notes[lag] = \`3년 가장 부진(\${(R(lag, 756) * 100).toFixed(0)}%) → \${p.rev}% 담음\`;
+    }
+  }
+  if (p.eq > 0) {
+    const st = ctx.state;
+    if (st.eqW) st.eqV *= 1 + Object.keys(st.eqW).reduce((a, t) => a + st.eqW[t] * (ctx.close(t) / st.eqPx[t] - 1 || 0), 0);
+    else st.eqV = 1;
+    st.eqH = [...(st.eqH ?? []), st.eqV].slice(-p.eq);
+    st.eqW = { ...w };
+    st.eqPx = Object.fromEntries(Object.keys(w).map((t) => [t, ctx.close(t)]));
+    const avg = st.eqH.reduce((a, b) => a + b, 0) / st.eqH.length;
+    if (st.eqH.length === p.eq && st.eqV < avg) {
+      for (const t of Object.keys(w)) w[t] *= p.ecut / 100;
+      for (const t of Object.keys(w)) ctx.notes[t] = (ctx.notes[t] ? ctx.notes[t] + " · " : "") + \`전략 흐름이 \${p.eq}번 평균 아래라 \${p.ecut}%만\`;
+    }
+  }
+  return parkRest(w);
 };
 const one = (lb, K) => {
   const ok = ctx.tickers.filter((t) => t !== park && ctx.close(t) > 0 && Number.isFinite(score(t, lb)));
@@ -260,6 +288,10 @@ const one = (lb, K) => {
     const rest = 1 - Object.values(w).reduce((a, b) => a + b, 0);
     const s = ok.filter((t) => Number.isFinite(vol(t)) && vol(t) > 0).sort((a, b) => vol(a) - vol(b))[0];
     if (s && rest > 0.01 && R(s, 63) > 0) { w[s] = (w[s] ?? 0) + rest; safe = { t: s, rest }; }
+  } else if (p.safe >= 2) {
+    const rest = 1 - Object.values(w).reduce((a, b) => a + b, 0);
+    const ss = ok.filter((t) => Number.isFinite(vol(t)) && vol(t) > 0 && R(t, 63) > 0).sort((a, b) => vol(a) - vol(b)).slice(0, p.safe);
+    if (ss.length && rest > 0.01) { for (const t of ss) w[t] = (w[t] ?? 0) + rest / ss.length; safe = { t: ss[0], rest }; }
   }
   return { w, ranked, picks, scale, safe };
 };
@@ -278,14 +310,14 @@ if (p.ens === 1) {
   for (const r of runs) for (const t of Object.keys(r.w)) w[t] = (w[t] ?? 0) + r.w[t] / runs.length;
   for (const t of Object.keys(w)) ctx.notes[t] = \`여러 설정 평균 \${(w[t] * 100).toFixed(0)}% (\${runs.filter((r) => r.w[t]).length}/\${runs.length}개 설정에서 고름)\`;
   for (const t of ctx.held()) if (!w[t]) ctx.notes[t] = "어느 설정에서도 고르지 않음";
-  return parkRest(w);
+  return finish(w);
 }
 const { w, ranked, picks, scale, safe } = one(p.lb, p.topK);
-if (!ranked.length) return parkRest({});
+if (!ranked.length) return finish({});
 for (const t of picks) ctx.notes[t] = \`모멘텀 \${score(t, p.lb).toFixed(1)}% (\${ranked.indexOf(t) + 1}위)\${scale < 1 ? \` · 비중 \${(scale * 100).toFixed(0)}%로 줄임\` : ""}\`;
 if (safe) ctx.notes[safe.t] = \`피난처(가장 덜 출렁임) \${(safe.rest * 100).toFixed(0)}%\`;
 for (const t of ctx.held()) if (!w[t]) ctx.notes[t] = Number.isFinite(score(t, p.lb)) && score(t, p.lb) <= p.minMom ? \`모멘텀 \${score(t, p.lb).toFixed(1)}% → 현금\` : \`상위 \${p.topK}에서 빠짐\`;
-return parkRest(w);`;
+return finish(w);`;
 
 const trendParityCode = `// 추세 + 위험 균형: 매달 말, 각 종목을 덜 출렁이는 만큼 더 많이(60일 변동성의 역수) 나눠 담되,
 // p.ma 일선 아래이거나 3개월 수익률이 0 이하인 종목은 빼고 그 몫은 현금.
@@ -456,7 +488,7 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "minMom", label: "이 모멘텀(%) 이하는 현금", default: 0, min: -20, max: 20, step: 1 },
       { key: "lb", label: "모멘텀 재는 법(0 1·3·6·12 평균, 1 최근 무게, 2 3·6·12, 3 6개월, 4 12개월-1)", default: 0, min: 0, max: 4 },
       { key: "wmode", label: "비중(0 같게, 1 덜 출렁이는 쪽 더, 2 위험 고르게)", default: 0, min: 0, max: 2 },
-      { key: "safe", label: "남는 몫을 피난처에(0 끔, 1 켬)", default: 0, min: 0, max: 1 },
+      { key: "safe", label: "남는 몫을 피난처에(0 끔, 1 하나, 2·3 여러 개에 나눔)", default: 0, min: 0, max: 3 },
       { key: "canary", label: "오르는 종목 비율 기준(%, 0 = 끔)", default: 0, min: 0, max: 100, step: 5 },
       { key: "cut", label: "기준 밑일 때 주식 몫(%)", default: 50, min: 0, max: 100, step: 10 },
       { key: "volT", label: "변동성 목표(연 %, 0 = 끔)", default: 0, min: 0, max: 200, step: 5 },
@@ -468,6 +500,9 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "ens", label: "여러 설정 평균(0 끔, 1 켬: 재는 법 0·2 × 종목 수 N·N-1)", default: 0, min: 0, max: 1 },
       { key: "flatDaily", label: "현금·금리 ETF만 있을 땐 N 영업일마다 계산(0 끔, 1 매일, 5 매주, 10 2주)", default: 0, min: 0, max: 60, step: 1 },
       { key: "park", label: "남는 현금을 금리 ETF에(1 = 켬, 연 변동성 3% 미만 종목은 후보에서 빠짐)", default: 0, min: 0, max: 1, step: 1 },
+      { key: "rev", label: "3년 가장 부진한 종목에 담을 몫(%, 0 끔)", default: 0, min: 0, max: 30, step: 5 },
+      { key: "eq", label: "전략 흐름 브레이크: 최근 몇 번 계산 평균과 비교(0 끔)", default: 0, min: 0, max: 24, step: 1 },
+      { key: "ecut", label: "브레이크 때 남길 비중(%)", default: 50, min: 0, max: 100, step: 10 },
     ],
     rebalance: "M", stopLoss: null, takeProfit: null,
     warmup: () => 253,
