@@ -11,6 +11,7 @@ import { checkTradeReady } from "@/lib/kis/access";
 import { accountSnapshot, tagFor, eveningFor, eveningTime, loadState, MIX_TIME, morningTimes } from "@/lib/auto/scheduler";
 import { formatDay, loadDay, loadDays, saveDay, stopDay } from "@/lib/auto/morning";
 import { brokerFor } from "@/lib/auto/broker";
+import { brokerOf } from "@/lib/brokers";
 import { loadIntradayDays } from "@/lib/auto/intraday";
 import { clockOf, planMarket, planMarkets } from "@/lib/auto/session";
 import { notify } from "@/lib/auto/telegram";
@@ -92,6 +93,7 @@ export async function GET(req: Request) {
     owner: user.id === OWNER_ID,
     acct,
     acctName: kisAccountName(user.id, acct),
+    broker: brokerOf(acct).id,
     today: kst().date,
     calendar: calendarView(),
     ...(hasKisAccount(user, process.env, acct) ? { accountView: kisViewIn(loadHistory(user.id), acct) } : {}),

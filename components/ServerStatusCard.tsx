@@ -33,7 +33,7 @@ export default function ServerStatusCard() {
         <li>설정 폴더: 파일 {st.config.files}개, {(st.config.bytes / 1024).toFixed(0)}KB{st.config.newest ? `, 마지막 변경 ${new Date(st.config.newest).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short" })}` : ""}</li>
       </ul>
       <p className="help" style={{ marginTop: 8 }}>
-        <b>백업</b>: <code>docker/alphy/nas/cache/config</code> 폴더를 Hyper Backup으로 암호화해 백업하세요.<Info>계정·초대·전략·한국투자증권 키가 모두 이 폴더에 있습니다.
+        <b>백업</b>: <code>docker/alphy/nas/cache/config</code> 폴더를 Hyper Backup으로 암호화해 백업하세요.<Info>계정·초대·전략·증권사 키가 모두 이 폴더에 있습니다.
         {" "}이 폴더 안의 <code>secret.key</code> 가 없으면 다른 사람이 넣은 앱키를 풀 수 없으니 함께 백업됩니다.
         {" "}시세 캐시는 백업하지 않아도 됩니다.</Info>
       </p>

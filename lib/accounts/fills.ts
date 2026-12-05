@@ -1,4 +1,4 @@
-/** 체결 기록 하나로: 수동 계좌 체결 기록 + 한국투자증권 자동 주문 체결(아침 주문·장중 매도) */
+/** 체결 기록 하나로: 수동 계좌 체결 기록 + 자동 매매 계좌 주문 체결(아침 주문·장중 매도) */
 import { loadDays } from "../auto/morning";
 import { loadIntradayDays } from "../auto/intraday";
 import { loadTrades } from "../manual/store";

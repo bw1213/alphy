@@ -27,13 +27,13 @@ interface DashState {
   retFlows?: Record<string, Flow[]>;
   kis: { view: KisView | null; plan: { label: string; budget: number; enabled: boolean; market: "KR" | "US" } | null; last: Last | null } | null;
   kisId: string;
-  kisMore?: { id: string; name: string; view: KisView | null; plan: { label: string; budget: number; enabled: boolean; market: "KR" | "US" } | null; last: Last | null }[];
+  kisMore?: { id: string; name: string; broker?: string; view: KisView | null; plan: { label: string; budget: number; enabled: boolean; market: "KR" | "US" } | null; last: Last | null }[];
   manual: { id: string; name: string; broker: string; cash: number; positions: ManualPosition[]; plan: { label: string; budget: number; enabled: boolean } | null; last: Last | null }[];
   trades: ManualTrade[];
   fills?: Fill[];
 }
 
-/** 화면에서 쓰는 계좌 하나 (한국투자증권·수동 모두 같은 모양) */
+/** 화면에서 쓰는 계좌 하나 (자동·수동 모두 같은 모양) */
 interface Acct {
   id: string; name: string; broker: string; kind: "auto" | "manual";
   total: number; cash: number; cost: number;
@@ -144,11 +144,11 @@ export default function DashboardPage() {
   const all = useMemo<Acct[]>(() => {
     if (!st) return [];
     const out: Acct[] = [];
-    const kisAccts = [...(st.kis ? [{ id: st.kisId, name: "한국투자증권", ...st.kis }] : []), ...(st.kisMore ?? [])];
+    const kisAccts = [...(st.kis ? [{ id: st.kisId, name: "한국투자증권", broker: "한국투자증권", ...st.kis }] : []), ...(st.kisMore ?? [])];
     for (const k of kisAccts) {
       const v = k.view;
       out.push({
-        id: k.id, name: `${k.name}${v?.env === "mock" ? " (모의)" : ""}`, broker: "한국투자증권", kind: "auto",
+        id: k.id, name: `${k.name}${v?.env === "mock" ? " (모의)" : ""}`, broker: k.broker ?? "한국투자증권", kind: "auto",
         total: v?.total ?? 0, cash: v?.cash ?? 0, cost: v ? v.positions.reduce((s, p) => s + p.qty * p.avgPrice, 0) : 0,
         holdings: (v?.positions ?? []).map((p) => ({ ticker: p.ticker, name: p.name, qty: p.qty, avgPrice: p.avgPrice, price: p.price || null, value: p.value })),
         plan: k.plan ? `${k.plan.label} (자동${k.plan.enabled ? "" : ", 꺼짐"})` : null, last: k.last, slot: 0,
@@ -298,6 +298,9 @@ export default function DashboardPage() {
   if (auth && !auth.loggedIn) return <main className="app"><Login auth={auth} title="로그인" onDone={() => fetchAuth().then((a) => { setAuth(a); load(); })} /></main>;
 
   const axis = { tick: { fill: c.t2, fontSize: 11 }, stroke: c.grid };
+  const autoAccts = st ? [...(st.kis ? [st.kis] : []), ...(st.kisMore ?? [])] : [];
+  const autoCount = autoAccts.length;
+  const viewAt = autoAccts.map((k) => k.view?.at).filter((x): x is string => !!x).sort().at(-1);
   const lastDate = st ? Object.values(st.points).flatMap((l) => l.map((p) => p.date)).sort().at(-1) : undefined;
 
   return (
@@ -307,7 +310,7 @@ export default function DashboardPage() {
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <button className="primary" style={{ width: "auto" }} disabled={busy || !st} onClick={refresh}>{busy ? "받는 중…" : "시세·잔고 새로 받기"}</button>
           <span className="help" style={{ margin: 0 }}>
-            {st?.kis?.view ? `한국투자증권 잔고 ${st.kis.view.at.slice(0, 16).replace("T", " ")} 기준(UTC)` : st?.kis ? "한국투자증권 잔고를 아직 읽지 않았습니다." : "한국투자증권 계좌가 설정되지 않았습니다."}
+            {viewAt ? `증권사 잔고 ${viewAt.slice(0, 16).replace("T", " ")} 기준(UTC)` : autoCount ? "증권사 잔고를 아직 읽지 않았습니다." : "자동 매매 계좌가 설정되지 않았습니다."}
             {st?.prices ? ` · 시세 ${st.prices.at.slice(0, 10)}` : ""}
           </span>
         </div>
@@ -338,7 +341,7 @@ export default function DashboardPage() {
           <>
             <div className="kpis">
               <div className="kpi"><div className="k">전체 평가액</div><div className="v">{won(total)}</div><div className="s">계좌 {accts.length}개{picked ? ` (전체 ${all.length}개 중)` : ""}</div></div>
-              <div className="kpi"><div className="k">누적 수익률<Info>입금·출금을 뺀 시간가중 수익률입니다. 첫 기록일의 평가액에서 출발해 매일 평가액 변화를 이어 곱합니다. 수동 계좌의 예수금·보유를 고치면 그 차이가 입출금으로 저절로 기록되고, 한국투자증권 계좌의 입출금은 아래 &quot;입금·출금 기록&quot;에 직접 넣으세요.</Info></div>
+              <div className="kpi"><div className="k">누적 수익률<Info>입금·출금을 뺀 시간가중 수익률입니다. 첫 기록일의 평가액에서 출발해 매일 평가액 변화를 이어 곱합니다. 수동 계좌의 예수금·보유를 고치면 그 차이가 입출금으로 저절로 기록되고, 한국투자증권 계좌의 입출금은 아래 &quot;입금·출금 기록&quot;에 직접 넣으세요(토스증권은 거래내역을 자동으로 가져옵니다).</Info></div>
                 <div className="v" style={{ color: lastRet && combined.length > 1 ? retColor(lastRet.ret) : undefined }}>{lastRet && combined.length > 1 ? pct(lastRet.ret) : "–"}</div>
                 <div className="s">{combined.length > 1 ? `${combined[0].date}부터` : "기록이 이틀 이상 쌓이면 계산"}</div></div>
               <div className="kpi"><div className="k">보유 종목 평가 손익</div><div className="v" style={{ color: pnl >= 0 ? "var(--bad)" : "var(--accent)" }}>{signed(pnl)}</div><div className="s">{pnlBase > 0 ? `매입 원가 대비 ${pct((pnl / pnlBase) * 100)}` : "시세를 아는 종목이 없음"}</div></div>
@@ -569,7 +572,7 @@ export default function DashboardPage() {
               </table></div>
             </div>
             <div className="card">
-              <h2>체결 기록<Info>자동: 한국투자증권 아침 주문·장중 매도에서 체결된 것(미국 종목은 달러). 직접: 계좌 화면에 기록한 것.</Info></h2>
+              <h2>체결 기록<Info>자동: 자동 매매 계좌의 아침 주문·장중 매도에서 체결된 것(미국 종목은 달러). 직접: 계좌 화면에 기록한 것.</Info></h2>
               {(() => {
                 const list = (st.fills ?? []).filter((f) => accts.some((a) => a.id === f.accountId)).slice(0, 30);
                 if (!list.length) return <p className="help">체결 기록이 없습니다.</p>;
@@ -596,7 +599,7 @@ export default function DashboardPage() {
             </div>
 
             <div className="card">
-              <h2>입금·출금 기록<Info>누적 수익률에서 빼는 돈입니다. 수동 계좌에 넣으면 그 계좌 예수금도 함께 늘거나 줄고, 고치거나 지우면 예수금도 되돌립니다. 한국투자증권 계좌는 기록만 합니다(잔고는 증권사에서 읽음). 지난 날짜로 넣으면 그날 기록 전에 들어온 돈으로 봅니다. 수동 계좌 예수금·보유를 직접 고친 차이는 &quot;계좌 고침&quot;(자동)으로 들어갑니다.</Info></h2>
+              <h2>입금·출금 기록<Info>누적 수익률에서 빼는 돈입니다. 수동 계좌에 넣으면 그 계좌 예수금도 함께 늘거나 줄고, 고치거나 지우면 예수금도 되돌립니다. 자동 매매 계좌는 기록만 합니다(잔고는 증권사에서 읽음). 지난 날짜로 넣으면 그날 기록 전에 들어온 돈으로 봅니다. 수동 계좌 예수금·보유를 직접 고친 차이는 &quot;계좌 고침&quot;(자동)으로 들어갑니다.</Info></h2>
               <FlowEditor accounts={all.map((a) => ({ id: a.id, name: a.name, color: c.s[a.slot] }))} flows={Object.fromEntries(accts.map((a) => [a.id, st.flows?.[a.id] ?? []]))} today={st.today} onChanged={load} />
             </div>
           </>

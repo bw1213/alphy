@@ -26,7 +26,7 @@ interface PlanView {
   tickers: string[]; budget: number; startDate: string; enabled: boolean; intraday?: boolean; updatedAt: string;
 }
 interface AutoState {
-  acct?: string; acctName?: string;
+  acct?: string; acctName?: string; broker?: string;
   plan: PlanView | null; log: EveningReport[]; eveningTime: string; owner: boolean; today: string;
   lastEvening: { date: string; attempts: number; done: boolean } | null;
   lastMix?: { date: string; attempts: number; done: boolean } | null;
@@ -376,7 +376,7 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
             </div>
             </>)}
             {planMarkets({ tickers: picked?.universe?.mode === "list" ? splitCodes(picked.universe.tickers) : splitCodes(form.tickers) }).length > 1 && (
-              <p className="help" style={{ marginTop: 10 }}>한국·미국 섞은 운용<Info>미국 장이 끝난 뒤 한국 시간 아침 {st?.mixTime ?? "07:00"}에 계산하고, 한국 종목은 한국 장에, 미국 종목은 그날 밤 미국 장에 주문합니다. 한국 주식을 판 돈으로 미국 주식을 바로 사려면 한국투자증권 통합증거금 신청이 필요합니다 (안 하면 그 매수는 다음 장으로 미뤄짐).</Info></p>
+              <p className="help" style={{ marginTop: 10 }}>한국·미국 섞은 운용<Info>미국 장이 끝난 뒤 한국 시간 아침 {st?.mixTime ?? "07:00"}에 계산하고, 한국 종목은 한국 장에, 미국 종목은 그날 밤 미국 장에 주문합니다. {st?.broker === "toss" ? "토스증권은 자동 환전이 없어 미국 주식을 사려면 달러 예수금이 있어야 합니다 (모자라면 그 매수는 다음 장으로 미뤄짐)." : "한국 주식을 판 돈으로 미국 주식을 바로 사려면 한국투자증권 통합증거금 신청이 필요합니다 (안 하면 그 매수는 다음 장으로 미뤄짐)."}</Info></p>
             )}
             <div className="row" style={{ marginTop: 10 }}>
               <label className="f">운용 금액(원)<input type="number" min={100000} step={100000} value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} /></label>
