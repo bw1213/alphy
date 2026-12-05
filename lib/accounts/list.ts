@@ -1,5 +1,5 @@
 /**
- * 내 계좌 목록 하나: 한국투자증권(자동 주문) 계좌와 수동 계좌를 같은 모양으로.
+ * 내 계좌 목록 하나: 자동 주문 계좌(한국투자증권·토스증권)와 수동 계좌를 같은 모양으로.
  * 저장은 그대로 (auto.json 운용, manual.json 계좌). 화면은 이 목록 하나로 계좌를 고른다.
  */
 import { loadLog, loadPlan, type AutoPlan } from "../auto/store";
@@ -20,11 +20,11 @@ export interface AccountSummary {
   id: string;
   name: string;
   broker: string;
-  /** auto: 앱이 한국투자증권에 주문 / manual: 안내를 보고 직접 주문 */
+  /** auto: 앱이 증권사에 주문 / manual: 안내를 보고 직접 주문 */
   mode: "auto" | "manual";
   env?: "real" | "mock";
   plan: { label: string; enabled: boolean; budget: number; markets: ("KR" | "US")[] } | null;
-  /** 마지막으로 기록한 평가액 (한국투자증권은 마지막 잔고 조회) */
+  /** 마지막으로 기록한 평가액 (자동 매매 계좌는 마지막 잔고 조회) */
   total: number | null;
   /** 누적 수익률 % (기록이 이틀 이상일 때) */
   ret: number | null;

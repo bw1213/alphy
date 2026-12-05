@@ -23,10 +23,10 @@ export default function AccountList({ current, onPick, onAdd, reload = 0 }: { cu
   return (
     <div className="card">
       <h2 style={{ display: "flex", alignItems: "center", gap: 6 }}>내 계좌
-        <Info>자동: 앱이 한국투자증권에 직접 주문합니다. 직접: 저녁 계산의 안내를 보고 증권사 앱에서 주문한 뒤 체결을 기록합니다. 수익률은 입금·출금을 뺀 누적 수익률입니다.</Info>
+        <Info>자동: 앱이 증권사(한국투자증권·토스증권)에 직접 주문합니다. 직접: 저녁 계산의 안내를 보고 증권사 앱에서 주문한 뒤 체결을 기록합니다. 수익률은 입금·출금을 뺀 누적 수익률입니다.</Info>
         {onAdd && <button style={{ marginLeft: "auto", fontWeight: 400 }} onClick={onAdd}>+ 수동 계좌 추가</button>}
       </h2>
-      {!list ? <p className="help">불러오는 중…</p> : !list.length ? <p className="help">아직 계좌가 없습니다. 한국투자증권은 <a href="/settings">설정</a>에서 연결합니다.</p> : (
+      {!list ? <p className="help">불러오는 중…</p> : !list.length ? <p className="help">아직 계좌가 없습니다. 자동 매매 계좌(한국투자증권·토스증권)는 <a href="/settings">설정</a>에서 연결합니다.</p> : (
         <div style={{ display: "grid", gap: 6 }}>
           {list.map((a) => (
             <button key={a.id} onClick={() => go(a)} aria-current={a.id === current ? "true" : undefined}

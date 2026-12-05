@@ -6,7 +6,7 @@ import ManualAccount from "@/components/accounts/ManualAccount";
 
 const KIS = "kis";
 
-/** 계좌 화면 하나: ?id=kis·kis-xxxx 는 한국투자증권(자동 주문), 그 밖은 수동 계좌 */
+/** 계좌 화면 하나: ?id=kis·kis-xxxx·toss-xxxx 는 자동 매매 계좌, 그 밖은 수동 계좌 */
 export default function AccountsPage() {
   const [id, setId] = useState<string | null>(null);
   useEffect(() => {

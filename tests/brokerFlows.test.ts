@@ -113,4 +113,10 @@ describe("한국투자증권 평가액 차이", () => {
     expect(h.events!.kis[0]).toMatchObject({ type: "INCOME", amount: 100_000 });
     expect(h.flows?.kis ?? []).toHaveLength(0);
   });
+  it("잔고를 못 읽은 경고에 그 계좌의 증권사 이름", async () => {
+    const fail = async (): Promise<KisRaw | null> => { throw new Error("허용 IP 아님"); };
+    const r = await refreshHistory("owner", { e: env, load: noPx, now: at("2026-11-22", "19:00"), kis: { "toss-abcd": fail } });
+    expect(r.warnings.some((w) => w.startsWith("토스증권 잔고를 읽지 못했습니다"))).toBe(true);
+    expect(r.warnings.some((w) => w.includes("한국투자증권"))).toBe(false);
+  });
 });

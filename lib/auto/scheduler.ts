@@ -68,7 +68,7 @@ export function tagFor(u: User, acct: string, e: Env = process.env): string {
 const notifyAcct = (u: User, acct: string, text: string, e: Env) => notify(u.id, `${tagFor(u, acct, e)}${text}`, e)
   .catch((err) => { console.error(`[auto] ${u.id} 알림 실패: ${(err as Error).message}`); return false; });
 
-/** 잔고를 읽을 수 있는 한국투자증권 계좌들의 잔고 읽기 */
+/** 잔고를 읽을 수 있는 자동 매매 계좌들의 잔고 읽기 */
 export function kisReaders(u: User, e: Env = process.env): Record<string, () => Promise<KisRaw | null>> {
   const out: Record<string, () => Promise<KisRaw | null>> = {};
   for (const a of kisAccountIds(u.id, e)) if (hasKisAccount(u, e, a)) out[a] = kisReader(u, e, a);

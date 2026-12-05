@@ -6,6 +6,7 @@ import { recordLogin } from "@/lib/settings/loginlog";
 import { stepUpError } from "@/lib/settings/stepup";
 import { loadUserKis, saveUserKis } from "@/lib/kis/userkeys";
 import { applyKisAccountOp, type KisAccountOp } from "@/lib/kis/kisAccounts";
+import { brokerOf } from "@/lib/brokers";
 import { loadPlan, savePlan } from "@/lib/auto/store";
 import { kisAccountsView } from "@/lib/settings/view";
 
@@ -13,7 +14,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * 한국투자증권 계좌 더 붙이기. { action: "add" | "edit" | "delete", id?, name, env, appKey, appSecret, account, otp? }
+ * 자동 매매 계좌(한국투자증권·토스증권) 더 붙이기. { action: "add" | "edit" | "delete", id?, name, env, appKey, appSecret, account, otp? }
  * 실전 계좌를 새로 넣거나 실전으로 바꿀 때는 2단계 인증 코드가 필요
  */
 export async function POST(req: Request) {
@@ -43,7 +44,7 @@ export async function POST(req: Request) {
   if (plan?.realConfirmedAt && (before!.env !== after!.env || before!.account !== after!.account || before!.appKey !== after!.appKey)) {
     savePlan({ ...plan, realConfirmedAt: undefined }, user.id, process.env, r.id);
   }
-  console.log(`[settings] ${user.id} 한국투자증권 계좌 ${body.action} ${r.id}`);
+  console.log(`[settings] ${user.id} ${brokerOf(r.id).label} 계좌 ${body.action} ${r.id}`);
   if (r.toReal) recordLogin(req, clientIp(req), "real-env", process.env, Date.now(), user.id);
   return NextResponse.json({ ok: true, id: r.id, accounts: kisAccountsView(r.list) });
 }

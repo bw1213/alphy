@@ -207,7 +207,7 @@ export function resolvePending(user: string, acct: string, id: string, as: "flow
 
 /**
  * 시세를 새로 받아 모든 계좌의 오늘 점을 기록. strategy 는 계좌별 그날 전략 평가액 (저녁 계산에서).
- * kis 를 주면 한국투자증권 계좌(id → 잔고 읽기)들의 잔고도 읽어 함께 기록 (못 읽으면 경고만).
+ * kis 를 주면 자동 매매 계좌(id → 잔고 읽기)들의 잔고도 읽어 함께 기록 (못 읽으면 경고만).
  * 시세를 못 받으면 예전 시세(없으면 평균단가)로 기록하고 오류를 그대로 던지지 않음 → 돌려주는 warnings 에
  */
 export async function refreshHistory(user: string, opts: { e?: Env; load?: (q: DataRequest) => Promise<DataResponse>; now?: number; strategy?: Record<string, number | undefined>; kis?: Record<string, () => Promise<KisRaw | null>> } = {}): Promise<{ history: History; warnings: string[] }> {
@@ -220,7 +220,7 @@ export async function refreshHistory(user: string, opts: { e?: Env; load?: (q: D
   const kisIds = Object.keys(opts.kis ?? {});
   for (const id of kisIds) {
     try { const r = await opts.kis![id](); if (r) raws.push([id, r]); }
-    catch (err) { warnings.push(`한국투자증권${kisIds.length > 1 ? `(${id})` : ""} 잔고를 읽지 못했습니다: ${(err as Error).message}`); }
+    catch (err) { warnings.push(`${isTossId(id) ? "토스증권" : "한국투자증권"}${kisIds.length > 1 ? `(${id})` : ""} 잔고를 읽지 못했습니다: ${(err as Error).message}`); }
   }
   const tickers = [...new Set([...accounts.flatMap((a) => a.positions.map((p) => p.ticker)), ...raws.flatMap(([, r]) => (r.us?.holdings ?? []).map((x) => x.code))])];
   try {

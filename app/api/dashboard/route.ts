@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { brokerOf } from "@/lib/brokers";
 import { requireUser } from "@/lib/settings/auth";
 import { kst } from "@/lib/auto/time";
 import { loadLog, loadPlan } from "@/lib/auto/store";
@@ -19,7 +20,7 @@ export const maxDuration = 300;
 /** 새로 고침은 증권사 잔고·시세를 받느라 오래 걸릴 수 있어 작업으로 (프록시 60초 제한) */
 const refreshJobs = namedJobs<{ warnings: string[] }>("dashboard-refresh");
 
-/** 전체 계좌 대시보드: 한국투자증권(자동 매매) 계좌 + 수동 계좌. ?job=<id> 는 새로 고침 결과 물어보기 */
+/** 전체 계좌 대시보드: 자동 매매 계좌(한국투자증권·토스증권) + 수동 계좌. ?job=<id> 는 새로 고침 결과 물어보기 */
 export async function GET(req: Request) {
   const { user, denied } = requireUser(req);
   if (denied) return NextResponse.json({ error: denied[1] }, { status: denied[0] });
@@ -43,7 +44,7 @@ export async function GET(req: Request) {
     kisMore: extraKisAccounts(user.id).filter((a) => hasKisAccount(user, process.env, a.id)).map((a) => {
       const p = loadPlan(user.id, process.env, a.id);
       return {
-        id: a.id, name: a.name, view: kisViewIn(h, a.id),
+        id: a.id, name: a.name, broker: brokerOf(a.id).label, view: kisViewIn(h, a.id),
         plan: p ? { label: p.label, budget: p.budget, enabled: p.enabled, market: planMarket(p) } : null,
         last: pick(p ? loadLog(user.id, process.env, a.id).find((r) => r.status === "ok") : null),
       };
@@ -64,7 +65,7 @@ function accountOk(user: Parameters<typeof hasKisAccount>[0], id: string): boole
 }
 
 /**
- * { action: "refresh" } 시세·한국투자증권 잔고를 새로 받아 오늘 점 기록
+ * { action: "refresh" } 시세·자동 매매 계좌 잔고를 새로 받아 오늘 점 기록
  * { action: "flow", accountId, date, amount, note?, id? } 입금(+)·출금(−) 기록 (id 는 고치기). 수동 계좌는 예수금에도 반영
  * { action: "deleteFlow", id }
  * { action: "retStart", accountId, date | null }   누적 수익률을 그날부터 계산 (null 은 처음부터)
