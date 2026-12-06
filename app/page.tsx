@@ -34,6 +34,7 @@ import Info from "@/components/Info";
 import AppNav from "@/components/AppNav";
 import CompareResults from "@/components/CompareResults";
 import { buildCompare, MAX_COMPARE, mergeIndices, prepareCompare, savedId, type CompareReport, type CompareRun, type CompareStrategy } from "@/lib/compare/compare";
+import NumberInput from "@/components/NumberInput";
 // 브라우저 저장 이름은 사람마다 다름 (같은 기기를 여럿이 써도 섞이지 않게)
 const lsKey = () => userKey("kbt.custom-strategies");
 const lastKey = () => userKey("alphy.last-state");
@@ -644,8 +645,8 @@ export default function Page() {
                 <div className="row">
                   {paramSpecs.map((ps) => (
                     <label className="f" key={ps.key}>{ps.label}
-                      <input type="number" value={params[builtin.id][ps.key]} min={ps.min} max={ps.max} step={ps.step ?? 1}
-                        onChange={(e) => setParams({ ...params, [builtin.id]: { ...params[builtin.id], [ps.key]: Number(e.target.value) } })} />
+                      <NumberInput value={params[builtin.id][ps.key]} min={ps.min} max={ps.max} step={ps.step ?? 1}
+                        onChange={(v) => setParams({ ...params, [builtin.id]: { ...params[builtin.id], [ps.key]: v } })} />
                     </label>
                   ))}
                 </div>
@@ -702,7 +703,7 @@ export default function Page() {
                         <input value={customParams} onChange={(e) => setCustomParams(e.target.value)} spellCheck={false} />
                       </label>
                       <label className="f">워밍업(영업일)
-                        <input type="number" value={customWarmup} onChange={(e) => setCustomWarmup(Number(e.target.value))} />
+                        <NumberInput value={customWarmup} onChange={setCustomWarmup} />
                       </label>
                     </div>
                   </>
@@ -725,8 +726,8 @@ export default function Page() {
                   <option value="D">매일</option><option value="W">매주</option><option value="M">매월</option><option value="Q">분기</option>
                 </select>
               </label>
-              <label className="f">손절 %<input type="number" placeholder="없음" value={stopLoss} onChange={(e) => setStopLoss(e.target.value)} /></label>
-              <label className="f">익절 %<input type="number" placeholder="없음" value={takeProfit} onChange={(e) => setTakeProfit(e.target.value)} /></label>
+              <label className="f">손절 %<NumberInput placeholder="없음" value={stopLoss} onChange={setStopLoss} /></label>
+              <label className="f">익절 %<NumberInput placeholder="없음" value={takeProfit} onChange={setTakeProfit} /></label>
             </div>
             <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
               <input type="checkbox" style={{ width: "auto", flex: "none" }} checked={intraday} onChange={(e) => setIntraday(e.target.checked)} />
@@ -756,7 +757,7 @@ export default function Page() {
             {universeMode === "top" ? (
               <>
                 <label className="f" style={{ marginTop: 8 }}>KOSPI 시가총액 상위 몇 종목
-                  <input type="number" min={5} max={pit ? 200 : 300} value={universeSize} onChange={(e) => setUniverseSize(Number(e.target.value))} />
+                  <NumberInput min={5} max={pit ? 200 : 300} value={universeSize} onChange={setUniverseSize} />
                 </label>
                 {(source === "naver" || source === "kis") && (
                   <>
@@ -787,8 +788,8 @@ export default function Page() {
               {useDiv && " 배당금은 배당락일에 세후 현금으로 들어와 수익으로 계산합니다. 배당소득세 기본 15.4%(ISA·연금은 0), 미국은 원천징수 15%."}
               {hasUs && " 미국 종목은 그날 환율로 원화 환산하며 거래세·양도소득세는 빼고 계산합니다(한국투자증권 기본 수수료 0.25%)."}</Info></h2>
             <div className="row">
-              <label className="f">초기 자금(원)<input type="number" step={1_000_000} value={cash} onChange={(e) => setCash(Number(e.target.value))} /></label>
-              <label className="f">매달 추가 입금(원)<input type="number" min={0} step={100_000} placeholder="0 = 없음" value={monthly || ""} onChange={(e) => setMonthly(Math.max(0, Number(e.target.value) || 0))} /></label>
+              <label className="f">초기 자금(원)<NumberInput step={1_000_000} value={cash} onChange={setCash} /></label>
+              <label className="f">매달 추가 입금(원)<NumberInput min={0} step={100_000} placeholder="0 = 없음" value={monthly} empty={0} onChange={(v) => setMonthly(Math.max(0, v))} /></label>
               <label className="f">수수료 % (매수·매도)<input value={commission} onChange={(e) => setCommission(e.target.value)} /></label>
               <label className="f">슬리피지 %<input value={slippage} onChange={(e) => setSlippage(e.target.value)} /></label>
               <label className="f">매도세 %<input placeholder="연도별 자동" value={sellTax} onChange={(e) => setSellTax(e.target.value)} /></label>

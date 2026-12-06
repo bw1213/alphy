@@ -3,6 +3,7 @@
 import { METRICS, WEIGHTINGS, generate, type BuilderSpec, type Condition, type MetricId, type Weighting } from "@/lib/strategies/builder";
 import type { Rebalance } from "@/lib/engine/types";
 import Info from "./Info";
+import NumberInput from "@/components/NumberInput";
 
 const chk = { width: "auto", flex: "none" } as const;
 const small = { width: 70 } as const;
@@ -20,8 +21,8 @@ function MetricPick({ metric, n, m, onChange }: {
       }}>
         {METRICS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
       </select>
-      {md.periods >= 1 && <label className="inl"><input type="number" min={1} max={500} style={small} value={n} onChange={(e) => onChange({ metric, n: Number(e.target.value), m })} />일</label>}
-      {md.periods === 2 && <label className="inl">÷<input type="number" min={1} max={500} style={small} value={m} onChange={(e) => onChange({ metric, n, m: Number(e.target.value) })} />일</label>}
+      {md.periods >= 1 && <label className="inl"><NumberInput min={1} max={500} style={small} value={n} onChange={(v) => onChange({ metric, n: v, m })} />일</label>}
+      {md.periods === 2 && <label className="inl">÷<NumberInput min={1} max={500} style={small} value={m} onChange={(v) => onChange({ metric, n, m: v })} />일</label>}
     </>
   );
 }
@@ -43,7 +44,7 @@ export default function StrategyBuilder({ spec, onChange, rebalance, onRebalance
       <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, flexWrap: "wrap" }}>
         <input type="checkbox" style={chk} checked={spec.marketMa > 0} onChange={(e) => set({ marketMa: e.target.checked ? 120 : 0 })} />
         시장 지수(KOSPI, 미국 종목만이면 S&amp;P 500)가
-        {spec.marketMa > 0 && <input type="number" min={5} max={500} style={small} value={spec.marketMa} onChange={(e) => set({ marketMa: Number(e.target.value) })} />}
+        {spec.marketMa > 0 && <NumberInput min={5} max={500} style={small} value={spec.marketMa} onChange={(v) => set({ marketMa: v })} />}
         {spec.marketMa > 0 ? "일 이동평균선 아래면 모두 팔고 현금" : "이동평균선 아래면 모두 팔고 현금 (꺼짐)"}
       </label>
 
@@ -55,7 +56,7 @@ export default function StrategyBuilder({ spec, onChange, rebalance, onRebalance
           <div key={k}>
             <div style={row}>
               <MetricPick metric={c.metric} n={c.n} m={c.m} onChange={(v) => setFilter(k, { ...v, value: METRICS.find((x) => x.id === v.metric)!.defaults.value })} />
-              <label className="inl"><input type="number" step="any" style={{ width: 84 }} value={c.value} onChange={(e) => setFilter(k, { value: Number(e.target.value) })} />{md.unit}</label>
+              <label className="inl"><NumberInput step="any" style={{ width: 84 }} value={c.value} onChange={(v) => setFilter(k, { value: v })} />{md.unit}</label>
               <select value={c.op} style={{ width: 74, flex: "none" }} onChange={(e) => setFilter(k, { op: e.target.value as Condition["op"] })}>
                 <option value=">=">이상</option><option value="<=">이하</option>
               </select>
@@ -75,13 +76,13 @@ export default function StrategyBuilder({ spec, onChange, rebalance, onRebalance
         <select value={spec.rank.dir} style={{ width: 100, flex: "none" }} onChange={(e) => set({ rank: { ...spec.rank, dir: e.target.value as "desc" | "asc" } })}>
           <option value="desc">높은 순</option><option value="asc">낮은 순</option>
         </select>
-        <label className="inl">상위<input type="number" min={1} max={50} style={small} value={spec.topK} onChange={(e) => set({ topK: Number(e.target.value) })} />종목</label>
+        <label className="inl">상위<NumberInput min={1} max={50} style={small} value={spec.topK} onChange={(v) => set({ topK: v })} />종목</label>
         <Info>{METRICS.find((x) => x.id === spec.rank.metric)!.help}.</Info>
       </div>
 
       <h3>4. 투자 비율과 리밸런싱</h3>
       <div style={row}>
-        <label className="inl">총자산의<input type="number" min={1} max={100} step="any" style={small} value={invest} onChange={(e) => set({ invest: Number(e.target.value) })} />%를 주식에 (나머지는 현금)</label>
+        <label className="inl">총자산의<NumberInput min={1} max={100} step="any" style={small} value={invest} onChange={(v) => set({ invest: v })} />%를 주식에 (나머지는 현금)</label>
       </div>
       <div style={row}>
         <span style={{ fontSize: 13 }}>종목끼리 나누기</span>

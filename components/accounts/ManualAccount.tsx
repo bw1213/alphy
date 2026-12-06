@@ -15,6 +15,7 @@ import AppNav from "@/components/AppNav";
 import AccountList from "@/components/AccountList";
 import AccountReturn from "@/components/accounts/AccountReturn";
 import Ledger from "@/components/accounts/Ledger";
+import NumberInput from "@/components/NumberInput";
 
 interface PlanView { label: string; kind: string; strategyName: string | null; builtin: string | null; tickers: string[]; budget: number; startDate: string; enabled: boolean; updatedAt: string }
 interface AccountView { id: string; name: string; broker: string; cash: number; others?: "sell" | "keep"; positions: ManualPosition[]; plan: PlanView | null; log: EveningReport[]; updatedAt: string }
@@ -240,7 +241,7 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
               {brokerText == null && st && form.broker && !["토스증권", "미래에셋증권", "한화투자증권", "키움증권", "삼성증권", "NH투자증권", "KB증권", "한국투자증권", "기타"].includes(form.broker) && (
                 <p className="help">직접 넣은 증권사입니다. <button className="link" type="button" onClick={() => act("forget", () => post({ action: "forgetBroker", name: form.broker }), `"${form.broker}"을(를) 목록에서 지웠습니다 (이 이름을 쓰는 계좌는 그대로).`)}>목록에서 지우기</button></p>
               )}
-              <label className="f" style={{ marginTop: 10 }}>예수금(원)<input type="number" min={0} value={form.cash} onChange={(e) => setForm({ ...form, cash: e.target.value })} /></label>
+              <label className="f" style={{ marginTop: 10 }}>예수금(원)<NumberInput min={0} value={form.cash} onChange={(v) => setForm({ ...form, cash: v })} /></label>
               <h3>보유 종목<Info>미국 종목 평균단가는 원화로 넣으세요.</Info></h3>
               {form.positions.length > 0 && (
                 <div className="tablewrap"><table>
@@ -248,8 +249,8 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
                   <tbody>{form.positions.map((p, i) => (
                     <tr key={i}>
                       <td>{p.name || p.ticker} <span className="help">{p.ticker}</span></td>
-                      <td><input type="number" min={0} style={{ width: 80 }} value={p.qty} onChange={(e) => setPos(i, { qty: e.target.value })} /></td>
-                      <td><input type="number" min={0} style={{ width: 110 }} value={p.avgPrice} onChange={(e) => setPos(i, { avgPrice: e.target.value })} /></td>
+                      <td><NumberInput min={0} style={{ width: 80 }} value={p.qty} onChange={(v) => setPos(i, { qty: v })} /></td>
+                      <td><NumberInput min={0} style={{ width: 110 }} value={p.avgPrice} onChange={(v) => setPos(i, { avgPrice: v })} /></td>
                       <td><button onClick={() => setForm({ ...form, positions: form.positions.filter((_, k) => k !== i) })}>빼기</button></td>
                     </tr>
                   ))}</tbody>
@@ -293,9 +294,9 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
                   </div>
                   </>)}
                   <div className="row" style={{ marginTop: 10 }}>
-                    <label className="f"><span>운용 금액(원)<Info>보통 계좌 평가액(흐린 값)을 넣습니다.</Info></span><input type="number" min={100000} step={100000} value={form.budget}
+                    <label className="f"><span>운용 금액(원)<Info>보통 계좌 평가액(흐린 값)을 넣습니다.</Info></span><NumberInput min={100000} step={100000} value={form.budget}
                       placeholder={String(Math.round(Number(form.cash || 0) + form.positions.reduce((s, p) => s + Number(p.qty || 0) * (price(p.ticker) ?? Number(p.avgPrice || 0)), 0)))}
-                      onChange={(e) => setForm({ ...form, budget: e.target.value })} /></label>
+                      onChange={(v) => setForm({ ...form, budget: v })} /></label>
                     <label className="f">운용 시작일<input type="date" value={form.startDate} max={st?.today} onChange={(e) => setForm({ ...form, startDate: e.target.value })} /></label>
                   </div>
                   <label className="f" style={{ marginTop: 10 }}><span>전략에 없는 보유 종목<Info>사고팔 수량은 이 계좌의 지금 평가액에 전략 비중을 곱해 정하고, 매수는 예수금과 매도 대금 안에서만 안내합니다.</Info></span>
@@ -416,11 +417,11 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
                     )}
                     <div className="row3">
                       <label className="f">구분<select value={trade.side} onChange={(e) => setTrade({ ...trade, side: e.target.value as "buy" | "sell" })}><option value="buy">매수</option><option value="sell">매도</option></select></label>
-                      <label className="f">체결 수량<input type="number" min={1} value={trade.qty} onChange={(e) => setTrade({ ...trade, qty: e.target.value })} /></label>
-                      <label className="f"><span>체결 가격(원)<Info>실제 체결 가격(미국은 원화)으로 넣으세요. 수수료는 비우면 어림합니다.</Info></span><input type="number" min={0} value={trade.price} onChange={(e) => setTrade({ ...trade, price: e.target.value })} /></label>
+                      <label className="f">체결 수량<NumberInput min={1} value={trade.qty} onChange={(v) => setTrade({ ...trade, qty: v })} /></label>
+                      <label className="f"><span>체결 가격(원)<Info>실제 체결 가격(미국은 원화)으로 넣으세요. 수수료는 비우면 어림합니다.</Info></span><NumberInput min={0} value={trade.price} onChange={(v) => setTrade({ ...trade, price: v })} /></label>
                     </div>
                     <div className="row">
-                      <label className="f">수수료·세금(원, 비우면 어림)<input type="number" min={0} value={trade.fee} onChange={(e) => setTrade({ ...trade, fee: e.target.value })} /></label>
+                      <label className="f">수수료·세금(원, 비우면 어림)<NumberInput min={0} value={trade.fee} onChange={(v) => setTrade({ ...trade, fee: v })} /></label>
                       <label className="f">체결일<input type="date" value={trade.date} max={st?.today} onChange={(e) => setTrade({ ...trade, date: e.target.value })} /></label>
                     </div>
                     <div className="btns">

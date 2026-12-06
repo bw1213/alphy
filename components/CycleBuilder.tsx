@@ -2,6 +2,7 @@
 
 import { describeCycle, type CycleSpec, type Unit } from "@/lib/strategies/cycle";
 import Info from "./Info";
+import NumberInput from "@/components/NumberInput";
 
 const small = { width: 90 } as const;
 const row = { display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 6, fontSize: 13 } as const;
@@ -16,7 +17,7 @@ function UnitPick({ value, onChange, pctLabel = "총자산의 %", wonLabel = "�
   );
 }
 const Num = ({ value, onChange, step = "any", min = 0 }: { value: number; onChange: (v: number) => void; step?: string | number; min?: number }) => (
-  <input type="number" min={min} step={step} style={small} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+  <NumberInput min={min} step={step} style={small} value={value} onChange={onChange} />
 );
 
 /** 적립 매수 + 하락 시 분할 매도 전략을 숫자만 넣어 만드는 화면 */
