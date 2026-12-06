@@ -1,4 +1,5 @@
 "use client";
+import NumberInput from "./NumberInput";
 import { useNameOf } from "./StockSearch";
 import { withCode } from "@/lib/strategies/universe";
 /** 종목별 비중(%) 입력. 값은 { "w_종목코드": 비중 } 형태로 전략 파라미터에 들어감 */
@@ -19,11 +20,11 @@ export function WeightInputs({ tickers, value, onChange, names }: {
       <div className="row3">
         {tickers.map((t) => (
           <label className="f" key={t}>{withCode(names?.[t] ?? nameOf(t), t)}
-            <input type="number" min={0} max={100} step={5} placeholder={set ? "0" : String(equal)}
-              value={value["w_" + t] ?? ""}
-              onChange={(e) => {
+            <NumberInput min={0} max={100} step={5} placeholder={set ? "0" : String(equal)}
+              value={value["w_" + t] === undefined ? "" : String(value["w_" + t])}
+              onChange={(v) => {
                 const next = { ...value };
-                if (e.target.value === "") delete next["w_" + t]; else next["w_" + t] = Number(e.target.value);
+                if (v === "") delete next["w_" + t]; else next["w_" + t] = Number(v);
                 onChange(next);
               }} />
           </label>

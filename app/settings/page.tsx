@@ -15,6 +15,7 @@ import type { SettingsPatch, SettingsView as BaseView } from "@/lib/settings/vie
 type ServerLock = { at?: number; ownerTotp: boolean };
 type SettingsView = BaseView & { scope?: "owner" | "member"; realLock?: { server: boolean; granted: boolean; totp: boolean; open: boolean }; serverLock?: ServerLock };
 import type { DataSource } from "@/lib/settings/store";
+import NumberInput from "@/components/NumberInput";
 
 
 export default function SettingsPage() {
@@ -177,8 +178,8 @@ export default function SettingsPage() {
       )}
       <h2 style={{ marginTop: 16 }}>실전 주문 금액 상한<Info>실전 주문에만 적용 · 0 = 제한 없음</Info></h2>
       <div className="row">
-        <label className="f">1회 주문 상한(원)<input type="number" min={0} value={limit.perOrder} onChange={(e) => setLimit({ ...limit, perOrder: e.target.value })} /></label>
-        <label className="f">하루 합계 상한(원)<input type="number" min={0} value={limit.perDay} onChange={(e) => setLimit({ ...limit, perDay: e.target.value })} /></label>
+        <label className="f">1회 주문 상한(원)<NumberInput min={0} value={limit.perOrder} onChange={(v) => setLimit({ ...limit, perOrder: v })} /></label>
+        <label className="f">하루 합계 상한(원)<NumberInput min={0} value={limit.perDay} onChange={(v) => setLimit({ ...limit, perDay: v })} /></label>
       </div>
       <button style={{ marginTop: 10 }} onClick={() => {
         if (limit.perOrder.trim() === "" || limit.perDay.trim() === "") return setError("상한 금액을 넣으세요. 제한을 없애려면 0 을 넣습니다.");
@@ -186,8 +187,8 @@ export default function SettingsPage() {
       }}>저장</button>
       <h2 style={{ marginTop: 16 }}>자동 매매 한도<Info>손실 한도만큼 잃으면 자동 매매를 멈추고 알립니다 · 0 = 제한 없음</Info></h2>
       <div className="row">
-        <label className="f">실전 운용 금액 상한(원)<input type="number" min={0} step={100000} value={alim.realBudget} onChange={(e) => setAlim({ ...alim, realBudget: e.target.value })} /></label>
-        <label className="f">손실 한도(%)<input type="number" min={0} max={100} step={1} value={alim.maxLoss} onChange={(e) => setAlim({ ...alim, maxLoss: e.target.value })} /></label>
+        <label className="f">실전 운용 금액 상한(원)<NumberInput min={0} step={100000} value={alim.realBudget} onChange={(v) => setAlim({ ...alim, realBudget: v })} /></label>
+        <label className="f">손실 한도(%)<NumberInput min={0} max={100} step={1} value={alim.maxLoss} onChange={(v) => setAlim({ ...alim, maxLoss: v })} /></label>
       </div>
       <button style={{ marginTop: 10 }} onClick={() => {
         if (alim.realBudget.trim() === "" || alim.maxLoss.trim() === "") return setError("두 칸을 모두 넣으세요. 제한을 없애려면 0 을 넣습니다.");
@@ -249,15 +250,15 @@ export default function SettingsPage() {
             </select>
           </label>
           <div className="row" style={{ marginTop: 8 }}>
-            <label className="f">초기 자금(원)<input type="number" value={bt.cash} onChange={(e) => setBt({ ...bt, cash: e.target.value })} /></label>
-            <label className="f">시총 상위 종목 수<input type="number" value={bt.universeSize} onChange={(e) => setBt({ ...bt, universeSize: e.target.value })} /></label>
+            <label className="f">초기 자금(원)<NumberInput value={bt.cash} onChange={(v) => setBt({ ...bt, cash: v })} /></label>
+            <label className="f">시총 상위 종목 수<NumberInput value={bt.universeSize} onChange={(v) => setBt({ ...bt, universeSize: v })} /></label>
             <label className="f">수수료 %<input value={bt.commission} onChange={(e) => setBt({ ...bt, commission: e.target.value })} /></label>
             <label className="f">슬리피지 %<input value={bt.slippage} onChange={(e) => setBt({ ...bt, slippage: e.target.value })} /></label>
             <label className="f"><span>매도세 %<Info>비우면 연도별 법정세율을 씁니다.</Info></span><input placeholder="연도별 자동" value={bt.sellTax} onChange={(e) => setBt({ ...bt, sellTax: e.target.value })} /></label>
             <label className="f">미국 수수료 %<input value={bt.usCommission} onChange={(e) => setBt({ ...bt, usCommission: e.target.value })} /></label>
             <label className="f">미국 환전 비용 %<input value={bt.usFx} onChange={(e) => setBt({ ...bt, usFx: e.target.value })} /></label>
-            <label className="f">목표 연 수익률 %<input type="number" value={bt.targetCagr} onChange={(e) => setBt({ ...bt, targetCagr: e.target.value })} /></label>
-            <label className="f">감당할 최대 낙폭 %<input type="number" value={bt.maxDrawdown} onChange={(e) => setBt({ ...bt, maxDrawdown: e.target.value })} /></label>
+            <label className="f">목표 연 수익률 %<NumberInput value={bt.targetCagr} onChange={(v) => setBt({ ...bt, targetCagr: v })} /></label>
+            <label className="f">감당할 최대 낙폭 %<NumberInput value={bt.maxDrawdown} onChange={(v) => setBt({ ...bt, maxDrawdown: v })} /></label>
           </div>
           <button style={{ marginTop: 10 }} onClick={() => save({
             backtest: { source: bt.source, cash: Number(bt.cash), commission: Number(bt.commission), slippage: Number(bt.slippage), sellTax: bt.sellTax.trim() === "" ? null : Number(bt.sellTax), usCommission: Number(bt.usCommission), usFx: Number(bt.usFx), universeSize: Number(bt.universeSize), targetCagr: Number(bt.targetCagr), maxDrawdown: Number(bt.maxDrawdown) },
