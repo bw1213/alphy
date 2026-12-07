@@ -154,6 +154,19 @@ describe("점검 내용", () => {
     expect(out.request.backfill).toBe(true);
   });
 
+  it("rebalance·costs 덮어쓰기", async () => {
+    const q = { strategy: "rotation_plus", start: "2023-01-02", end: "2024-12-30", source: "synthetic" as const };
+    const base = await backtestReport(q, env, fakeLoad);
+    const daily = await backtestReport({ ...q, rebalance: "D", costs: { commission: 0, slippage: 0 } }, env, fakeLoad);
+    expect(base.request.rebalance).toBe("M");
+    expect(base.request.costs.slippage).toBeCloseTo(0.001);
+    expect(daily.request.rebalance).toBe("D");
+    expect(daily.request.costs).toMatchObject({ commission: 0, slippage: 0 });
+    const bad = await backtestReport({ ...q, rebalance: "X", costs: { slippage: 99 } }, env, fakeLoad);
+    expect(bad.request.rebalance).toBe("M");
+    expect(bad.request.costs.slippage).toBeCloseTo(0.001);
+  });
+
   it("시세 범위·빈 구간", async () => {
     const bars = [
       { date: "2025-11-17", open: 1, high: 1, low: 1, close: 1, volume: 1 },

@@ -204,6 +204,10 @@ export interface DiagBacktestRequest {
   /** 기본 전략의 파라미터 덮어쓰기 */
   params?: Record<string, number>;
   fill?: unknown;
+  /** 리밸런싱 주기 덮어쓰기: "D"·"W"·"M"·"Q" 또는 영업일 수 */
+  rebalance?: unknown;
+  /** 비용 덮어쓰기(%): 없으면 설정값 */
+  costs?: { commission?: number; slippage?: number; usCommission?: number; usFx?: number };
   /** 거래 내역 몇 건까지 돌려줄지 (최근부터, 기본 50, 최대 500) */
   trades?: number;
   /** 상장 전 기간을 지수로 채우기 (화면의 같은 옵션, 모든 종목 자동 대용) */
@@ -262,10 +266,18 @@ export async function backtestReport(r: DiagBacktestRequest, e: Env = process.en
   const loadStart = minusDays(start, Math.max(400, Math.ceil(st.warmup * 1.5) + 30));
   const d = await load({ source, start: loadStart, end, tickers: tickers.length ? tickers : undefined, universeSize, dividends: useDiv, backfill: r.backfill === true ? { "*": "auto" } : null });
   const div = useDiv ? { dividends: d.dividends, dividendTax: divTax } : {};
+  const pct = (v: unknown, dflt: number) => (Number.isFinite(Number(v)) && v != null && Number(v) >= 0 && Number(v) <= 5 ? Number(v) : dflt) / 100;
+  const oc = r.costs ?? {};
+  const costs = {
+    commission: pct(oc.commission, def.commission), slippage: pct(oc.slippage, def.slippage), sellTax: def.sellTax == null ? null : def.sellTax / 100,
+    ...(d.fx ? { us: { commission: pct(oc.usCommission, def.usCommission), fx: pct(oc.usFx, def.usFx) } } : {}),
+  };
+  const rb = r.rebalance;
+  const rebalance: Rebalance = rb === "D" || rb === "W" || rb === "M" || rb === "Q" ? rb : Number.isInteger(rb) && (rb as number) >= 1 && (rb as number) <= 250 ? (rb as number) : st.rebalance;
   const res = runBacktest({
     data: d.data, benchmark: d.benchmark, names: d.names, universe: d.universe, startDate: start, initialCash: cash, monthlyDeposit: monthly, ...div,
-    settings: { rebalance: st.rebalance, stopLoss: st.stopLoss, takeProfit: st.takeProfit, rebalanceBand: 0.02, warmup: st.warmup, ...(r.fill === "mid" || r.fill === "worst" ? { fill: r.fill } : {}) },
-    costs: { commission: def.commission / 100, slippage: def.slippage / 100, sellTax: def.sellTax == null ? null : def.sellTax / 100, ...(d.fx ? { us: { commission: def.usCommission / 100, fx: def.usFx / 100 } } : {}) },
+    settings: { rebalance, stopLoss: st.stopLoss, takeProfit: st.takeProfit, rebalanceBand: 0.02, warmup: st.warmup, ...(r.fill === "mid" || r.fill === "worst" ? { fill: r.fill } : {}) },
+    costs,
     strategy: (ctx) => st.fn(ctx, st.p),
   });
   if (res.equity.length < 2) throw new Error("평가 구간 데이터가 부족합니다. 기간을 확인하세요.");
@@ -273,7 +285,7 @@ export async function backtestReport(r: DiagBacktestRequest, e: Env = process.en
   const pick = holdTickers(res, tickers.length ? tickers : null);
   const holdRes = pick ? runBuyAndHold({
     data: d.data, benchmark: d.benchmark, startDate: start, initialCash: cash, monthlyDeposit: monthly, tickers: pick.tickers, ...div,
-    costs: { commission: def.commission / 100, slippage: def.slippage / 100, sellTax: def.sellTax == null ? null : def.sellTax / 100, ...(d.fx ? { us: { commission: def.usCommission / 100, fx: def.usFx / 100 } } : {}) },
+    costs,
   }) : null;
   const hs = holdRes && holdRes.equity.length >= 2 ? summarize(holdRes) : null;
   const dates = res.equity.map((x) => x.date);
@@ -282,7 +294,7 @@ export async function backtestReport(r: DiagBacktestRequest, e: Env = process.en
   const monthlyEquity = res.equity.filter((x, i) => i === res.equity.length - 1 || x.date.slice(0, 7) !== res.equity[i + 1].date.slice(0, 7))
     .map((x) => ({ date: x.date, equity: Math.round(x.equity), cash: Math.round(x.cash), invested: Math.round(x.invested) }));
   return {
-    request: { strategy: st.label, kind: st.kind, params: st.p, source, tickers, universeSize: tickers.length ? undefined : universeSize, start, end, cash, monthly, rebalance: st.rebalance, dividends: useDiv, backfill: r.backfill === true },
+    request: { strategy: st.label, kind: st.kind, params: st.p, source, tickers, universeSize: tickers.length ? undefined : universeSize, start, end, cash, monthly, rebalance, costs, dividends: useDiv, backfill: r.backfill === true },
     data: Object.fromEntries(Object.entries(d.data).slice(0, 20).map(([t, b]) => [t, { first: b[0]?.date ?? null, last: b.at(-1)?.date ?? null, count: b.length }])),
     summary: {
       start: s.start, end: s.end, initial: s.initial, final: s.final, deposits: s.deposits, contributed: s.contributed,
