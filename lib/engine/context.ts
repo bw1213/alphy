@@ -15,6 +15,7 @@ export interface Panel {
   volume: Float64Array[];
   index: Map<string, number>;
   bench: Float64Array | null; // KOSPI 지수 종가 (채움)
+  closeTR?: Float64Array[]; // 배당·분배금을 다시 넣은 종가 (ctx.tr 일 때 신호 계산용)
 }
 
 /**
@@ -42,6 +43,8 @@ export class StrategyContext {
   notes: Record<string, string> = {};
   /** 장중 매도 모드인지 (설정의 intraday). 이 모드에서만 stops 가 쓰임 */
   intraday = false;
+  /** true 면 종가·수익률·이동평균·변동성을 배당·분배금을 다시 넣은 값으로 계산 (매매 가격은 그대로) */
+  tr = false;
   /** 장중 매도 모드: 다음 날 장중에 가격이 below 이하로 내려오면 qty 주를 팔도록 걸어 둠 (높은 가격 먼저). 전략을 부를 때마다 새로 정함 */
   stops: Record<string, StopOrder[]> = {};
   /** 장중 매도 모드: 오늘 장중에 걸어 둔 매도 중 체결된 것 (종목별 체결 건수·수량·마지막 가격) */
@@ -56,7 +59,9 @@ export class StrategyContext {
 
   private col(t: string, f: Field): Float64Array | undefined {
     const k = this.panel.index.get(t);
-    return k === undefined ? undefined : this.panel[f][k];
+    if (k === undefined) return undefined;
+    if (f === "close" && this.tr && this.panel.closeTR) return this.panel.closeTR[k];
+    return this.panel[f][k];
   }
 
   value(t: string, f: Field, ago = 0): number {
@@ -191,4 +196,18 @@ export function buildPanel(data: Record<string, { date: string; open: number; hi
     p.bench = arr;
   }
   return p;
+}
+
+/** 배당락일에 빠진 금액을 다시 넣은 종가 (총수익 지수). 원래 종가가 없는 날은 NaN */
+export function totalReturnClose(close: Float64Array, filled: Float64Array, div: Map<number, number> | undefined): Float64Array {
+  const out = new Float64Array(close.length).fill(NaN);
+  let tr = NaN;
+  for (let j = 0; j < close.length; j++) {
+    const c = filled[j];
+    if (!Number.isFinite(c)) continue;
+    const prev = j > 0 ? filled[j - 1] : NaN;
+    tr = Number.isFinite(tr) && Number.isFinite(prev) && prev > 0 ? tr * (c + (div?.get(j) ?? 0)) / prev : c;
+    if (!Number.isNaN(close[j])) out[j] = tr;
+  }
+  return out;
 }

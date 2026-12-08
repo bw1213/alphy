@@ -190,8 +190,10 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.safe  2·3 = 남는 몫을 덜 출렁이는 순으로 2·3개 피난처(3개월 수익률 0 초과)에 나눠 담음
 // p.rev   0보다 크면 3년 수익률이 가장 나쁜 종목에 p.rev% 를 담고 나머지는 그만큼 줄임
 // p.eq    0보다 크면 이 전략을 그대로 따른 가상 계좌가 최근 p.eq번 계산의 평균 아래일 때 비중을 p.ecut% 로 줄임
+// p.tr    1 = 수익률·변동성을 배당·분배금까지 넣은 값으로 계산 (분배금이 많은 채권·금리 ETF가 덜 불리하게)
 // p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
 ctx.state.flatDaily = p.flatDaily > 0 ? p.flatDaily : 0;
+if (p.tr === 1) ctx.tr = true;
 const R = (t, n, skip = 0) => ctx.ret(t, n, skip);
 const score = (t, lb) => {
   const a = [R(t, 21), R(t, 63), R(t, 126), R(t, 252)];
@@ -503,6 +505,7 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "rev", label: "3년 가장 부진한 종목에 담을 몫(%, 0 끔)", default: 0, min: 0, max: 30, step: 5 },
       { key: "eq", label: "전략 흐름 브레이크: 최근 몇 번 계산 평균과 비교(0 끔)", default: 0, min: 0, max: 24, step: 1 },
       { key: "ecut", label: "브레이크 때 남길 비중(%)", default: 50, min: 0, max: 100, step: 10 },
+      { key: "tr", label: "분배금 넣은 수익률로 고르기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
     ],
     rebalance: "M", stopLoss: null, takeProfit: null,
     warmup: () => 253,

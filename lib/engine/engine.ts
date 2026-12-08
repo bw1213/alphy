@@ -8,10 +8,10 @@
  *  - 장중 매도(settings.intraday): 시가 체결 뒤, 손절·익절과 전략이 걸어 둔 매도 가격(ctx.stops)을
  *    그날 저가·고가로 확인해 닿으면 그 가격(시가가 이미 넘었으면 시가)에 판다. 종가 기준 손절·익절은 하지 않음
  */
-import { buildPanel, StrategyContext, type Panel } from "./context";
+import { buildPanel, StrategyContext, totalReturnClose, type Panel } from "./context";
 import { buyFeeRate, DEFAULT_COSTS, sellFeeRate } from "./costs";
 import { HOLD } from "./types";
-import { dividendBook, type DividendTax } from "./dividends";
+import { dividendBook, dividendIndex, type DividendTax } from "./dividends";
 import type { BacktestResult, DividendData, DividendPayment, CostSettings, EquityPoint, PriceData, Rebalance, RunSettings, Signal, StopOrder, Trade, UniverseSnapshot, Weights } from "./types";
 
 export type TargetFn = (ctx: StrategyContext) => Weights | null | undefined;
@@ -145,6 +145,7 @@ export function runBacktest(opt: RunOptions): BacktestResult {
     return c;
   };
   const divBook = dividendBook(dates, opt.dividends, opt.dividendTax);
+  P.closeTR = tickers.map((t, k) => totalReturnClose(P.close[k], P.closeFilled[k], dividendIndex(dates, opt.dividends?.[t])));
   const divs: DividendPayment[] = [];
 
   /** 전략이 돌려준 비중 정리: 유니버스 밖·0 이하 제거, 합이 1 을 넘으면 비례 축소. HOLD(지금 수량 유지)는 보유 중일 때만 남김 */
