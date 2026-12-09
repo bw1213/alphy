@@ -70,6 +70,7 @@ export interface EveningReport {
   error?: string;
   /** 휴장이 아니라 지난 계산 뒤로 새 시세가 없어 건너뜀 */
   noData?: boolean;
+  flowAdj?: { net: number; base: number; capped?: boolean };
 }
 
 interface Prepared { fn?: (ctx: any, p: Params) => any; code?: string; p: Params; warmup: number; rebalance: Rebalance; stopLoss: number | null; takeProfit: number | null }
@@ -111,12 +112,28 @@ export interface EveningDeps {
   prevDataDate?: string;
   unfinished?: Unfinished[];
   user?: string;
+  /** 계좌 입출금 (입금 +, 출금 −). 운용 시작일 뒤 것만 전략 기준 평가액에 넣음 */
+  flows?: { date: string; amount: number }[];
+  /** 실전 운용 금액 상한 */
+  cap?: number;
 }
 
 export interface Unfinished { ticker: string; side: "buy" | "sell"; qty: number; retry: number }
 
 
 type Bars = DataResponse["data"];
+
+/** 입출금 날의 전략 평가액으로 몫을 늘리고 줄인 배수 (펀드 좌수처럼, 전략 수익률은 그대로) */
+export function flowMultiplier(equity: { date: string; equity: number }[], budget: number, startDate: string, flows: { date: string; amount: number }[]): number | null {
+  const fs = flows.filter((f) => f.date > startDate && f.amount).sort((a, b) => a.date.localeCompare(b.date));
+  if (!fs.length) return null;
+  let m = 1, i = 0, eq = budget;
+  for (const f of fs) {
+    while (i < equity.length && equity[i].date < f.date) eq = equity[i++].equity;
+    if (eq > 0) m = Math.max(0, m + f.amount / eq);
+  }
+  return m;
+}
 
 export function padTrailing(data: Bars, maxDays = 7): Bars {
   const dates = [...new Set(Object.values(data).flatMap((b) => b.map((x) => x.date)))].sort();
@@ -253,7 +270,16 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   const strategyTickers = new Set([...(plan.tickers.length ? plan.tickers : []), ...(sig?.picks ?? []).map((x) => x.ticker), ...btQty.keys()]);
   const outside = man ? [...real!.entries()].filter(([t, q]) => q > 0 && !strategyTickers.has(t)) : [];
   const outsideValue = outside.reduce((a, [t, q]) => a + q * (pxOf(t) || 0), 0);
-  const base = man && r.accountTotal != null ? Math.max(0, r.accountTotal - (man.others === "keep" ? outsideValue : 0)) : E;
+  let base = man && r.accountTotal != null ? Math.max(0, r.accountTotal - (man.others === "keep" ? outsideValue : 0)) : E;
+  const mult = !man && deps.flows?.length ? flowMultiplier(res.equity, plan.budget, plan.startDate, deps.flows) : null;
+  if (mult != null) {
+    base = E * mult;
+    const capped = !!deps.cap && deps.cap > 0 && base > deps.cap;
+    if (capped) base = deps.cap!;
+    const net = deps.flows!.filter((f) => f.date > plan.startDate).reduce((a, f) => a + f.amount, 0);
+    r.flowAdj = { net: Math.round(net), base: Math.round(base), ...(capped ? { capped } : {}) };
+    if (capped) r.warnings.push(`입출금을 더한 전략 기준 평가액이 실전 운용 금액 상한(${won(deps.cap!)})을 넘어 상한까지만 운용합니다.`);
+  }
   if (sig && !man) {
     // 자동 매매: 매일 전략상 목표 보유(전략 계산 평가액 × 비중 ÷ 종가)와 실제 계좌 수량의 차이를 주문
     //   비중: 오늘 신호가 있으면 신호 뒤 비중, 없으면(유지) 전략 계산이 지금 들고 있는 비중

@@ -4,7 +4,7 @@ import { configDir, loadSettings } from "../settings/store";
 import { getUser, listUsers, type User } from "../settings/users";
 import type { Holding } from "../kis/trading";
 import { formatReport, runEvening, type EveningReport } from "./evening";
-import { appendLog, loadPlan, savePlan } from "./store";
+import { appendLog, flowsOn, loadPlan, savePlan } from "./store";
 import { autoLimitFor, extraKisAccounts, kisAccountIds, kisAccountName, kisEnvFor } from "../kis/userkeys";
 import { tradeEnv } from "../kis/config";
 import { addPoint, flowsAfter, loadPerf, perfFor, savePerf } from "./perf";
@@ -269,8 +269,11 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
   const unfinished = markets.flatMap((m) => unfinishedItems(days, plan.label, m, clockOf(m).date));
   let seen: KisView | undefined;
   const holdings = async () => { const s = await accountSnapshot(u, markets, e, Date.now(), acct); seen = s.view; return s; };
-  const flow = flowsAfter(perf.base, loadHistory(u.id, e).flows?.[acct] ?? []);
-  const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: autoLimitFor(u.id, e).maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished });
+  const acctFlows = loadHistory(u.id, e).flows?.[acct] ?? [];
+  const flow = flowsAfter(perf.base, acctFlows);
+  const limit = autoLimitFor(u.id, e);
+  const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: limit.maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished,
+    flows: flowsOn(plan) ? acctFlows : undefined, cap: perf.env === "real" ? limit.realBudget : undefined });
   appendLog(r, u.id, e, acct);
   if (seen) { try { saveHistory(storeKisView(loadHistory(u.id, e), acct, seen), u.id, e); } catch { } }
   if (r.status === "ok" && r.equity != null) {
