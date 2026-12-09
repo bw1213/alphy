@@ -111,6 +111,8 @@ export interface Signal {
   due?: boolean;
   /** 전략이 남긴 종목별 매매 이유 (예: 적립 매수) */
   notes?: Record<string, string>;
+  /** 전략이 남긴 종목별 계산 수치 (ctx.scores) */
+  scores?: Record<string, Record<string, number>>;
   /** 장중 매도 모드에서 다음 날 걸어 둘 매도 가격 (종목별, 높은 가격 먼저) */
   stops?: Record<string, StopOrder[]>;
 }
