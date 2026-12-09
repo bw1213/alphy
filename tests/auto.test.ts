@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { needsAfterCloseRefresh } from "@/lib/data/server";
 import type { DataRequest, DataResponse } from "@/lib/data/server";
 import type { Bar } from "@/lib/engine/types";
-import { formatReport, runEvening } from "@/lib/auto/evening";
+import { flowMultiplier, formatReport, runEvening } from "@/lib/auto/evening";
 import { appendLog, cleanPlan, loadLog, loadPlan, savePlan, type AutoPlan } from "@/lib/auto/store";
 import { eveningDue } from "@/lib/auto/scheduler";
 import { loadNotify, newLinkCode, notify, verifyLink } from "@/lib/auto/telegram";
@@ -309,5 +309,46 @@ describe("지난 기록 지우기", () => {
     expect(n).toMatchObject({ log: 1, days: 1 });
     expect(loadLog("owner", env).map((x) => x.runDate)).toEqual(["2026-11-18"]);
     expect(Object.keys(loadDays("owner", env))).toEqual(["2026-11-18:US"]);
+  });
+});
+
+describe("저녁 계산: 계좌 입출금 반영", () => {
+  const today = "2026-11-18";
+  const monthly: SavedStrategy = { name: "월 전부", code: "return { '069500': 1 };", params: "{}", rebalance: "M", stopLoss: "", takeProfit: "", warmup: 1 };
+  const plan: AutoPlan = { strategy: monthly, label: "월 전부", tickers: ["069500"], budget: 1_000_000, startDate: "2026-11-12", enabled: true, updatedAt: "", intraday: false };
+  const data = { "069500": bars(today, 300, () => 40_000) };
+  const held = (qty: number) => async () => ({ env: "mock" as const, holdings: [{ code: "069500", name: "KODEX 200", qty, avgPrice: 40_000, price: 40_000, value: qty * 40_000, pnl: 0, pnlRate: 0 }] });
+  const run = (deps: object) => runEvening(plan, "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner", holdings: held(24), ...deps });
+
+  it("배수: 입출금 날 전략 평가액 기준, 시작일 전 기록은 뺌", () => {
+    const eq = [{ date: "2026-01-02", equity: 1_000_000 }, { date: "2026-02-02", equity: 2_000_000 }];
+    expect(flowMultiplier(eq, 1_000_000, "2026-01-01", [{ date: "2026-02-03", amount: 1_000_000 }])).toBeCloseTo(1.5);
+    expect(flowMultiplier(eq, 1_000_000, "2026-01-01", [{ date: "2026-01-03", amount: 1_000_000 }])).toBeCloseTo(2);
+    expect(flowMultiplier(eq, 1_000_000, "2026-03-01", [{ date: "2026-02-03", amount: 1_000_000 }])).toBeNull();
+    expect(flowMultiplier(eq, 1_000_000, "2026-01-01", [{ date: "2026-02-03", amount: -9_000_000 }])).toBe(0);
+  });
+
+  it("입금하면 다음 계산에서 그만큼 매수, 출금하면 매도, 끄면 그대로", async () => {
+    expect((await run({})).orders).toHaveLength(0);
+    const dep = await run({ flows: [{ date: "2026-11-15", amount: 1_000_000 }] });
+    expect(dep.flowAdj?.net).toBe(1_000_000);
+    expect(dep.orders).toEqual([expect.objectContaining({ ticker: "069500", side: "buy", qty: dep.targets![0].targetQty - 24 })]);
+    expect(dep.targets![0].targetQty).toBeGreaterThan(45);
+    const wd = await run({ flows: [{ date: "2026-11-15", amount: -500_000 }] });
+    expect(wd.orders).toEqual([expect.objectContaining({ side: "sell" })]);
+    const old = await run({ flows: [{ date: "2026-11-01", amount: 1_000_000 }] });
+    expect(old.orders).toHaveLength(0);
+    expect(old.flowAdj).toBeUndefined();
+  });
+
+  it("실전 상한을 넘지 않게", async () => {
+    const r = await run({ flows: [{ date: "2026-11-15", amount: 5_000_000 }], cap: 1_500_000 });
+    expect(r.flowAdj).toMatchObject({ base: 1_500_000, capped: true });
+    expect(r.targets![0].targetQty).toBeLessThanOrEqual(Math.floor(1_500_000 / 40_000));
+  });
+
+  it("운용 저장: 입출금 반영은 기본 켜짐, 끌 수 있음", () => {
+    expect(cleanPlan({ strategy: "saved:월 전부", budget: 1_000_000 }, "owner", today, [monthly]).flows).toBe(true);
+    expect(cleanPlan({ strategy: "saved:월 전부", budget: 1_000_000, flows: false }, "owner", today, [monthly]).flows).toBe(false);
   });
 });

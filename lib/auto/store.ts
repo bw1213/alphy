@@ -16,6 +16,8 @@ export interface AutoPlan {
   startDate: string;
   enabled: boolean;
   intraday?: boolean;
+  /** false 면 계좌 입출금을 전략 계산에 넣지 않음 */
+  flows?: boolean;
   realConfirmedAt?: string;
   updatedAt: string;
 }
@@ -30,6 +32,7 @@ export function keepRealConfirm(prev: AutoPlan | null, next: AutoPlan): AutoPlan
 export const REAL_NOT_CONFIRMED = "주문 계좌가 실전인데 실전 전환을 아직 확인하지 않아 주문하지 않습니다. 계좌 화면의 \"실전 전환\"에서 확인하세요.";
 
 export const intradayOn = (p: Pick<AutoPlan, "intraday">) => p.intraday !== false;
+export const flowsOn = (p: Pick<AutoPlan, "flows">) => p.flows !== false;
 
 export const MAX_LOG = 60;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -66,7 +69,7 @@ export function cleanPlan(x: any, user: string, today: string, lib: SavedStrateg
   if (!ISO.test(startDate)) startDate = today;
   if (startDate > today) startDate = today;
   const intraday = typeof strategy?.intraday === "boolean" ? strategy.intraday : x?.intraday !== false;
-  return { strategy, builtin, label, tickers, budget, startDate, enabled: x?.enabled !== false, intraday, updatedAt: new Date().toISOString() };
+  return { strategy, builtin, label, tickers, budget, startDate, enabled: x?.enabled !== false, intraday, flows: x?.flows !== false, updatedAt: new Date().toISOString() };
 }
 
 export function strategyTickers(s: SavedStrategy): string[] | null {
