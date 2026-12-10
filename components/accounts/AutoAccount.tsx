@@ -15,6 +15,7 @@ import type { KisView } from "@/lib/manual/value";
 import type { DayOrder } from "@/lib/kis/orders";
 import type { DayInfo } from "@/lib/market/holidays";
 import Info from "@/components/Info";
+import { Notes, Scores } from "@/components/accounts/ReportParts";
 import AppNav from "@/components/AppNav";
 import AccountList from "@/components/AccountList";
 import AccountReturn from "@/components/accounts/AccountReturn";
@@ -281,6 +282,7 @@ function Report({ r }: { r: EveningReport }) {
           </table></div>
         </>
       )}
+      <Scores r={r} />
       {r.sellLevels.length > 0 && (
         <>
           <b style={{ fontSize: 13 }}>장중 매도 기준 가격</b>
@@ -296,7 +298,7 @@ function Report({ r }: { r: EveningReport }) {
         </>
       )}
       <p className="help">보유 수량 기준: {r.holdingsFrom === "account" ? `실제 계좌 (${r.account === "real" ? "실전" : "모의투자"})` : "전략상 보유 (계좌를 읽지 못함)"}</p>
-      {r.warnings.map((w, i) => <p key={i} className="help">※ {w}</p>)}
+      <Notes r={r} />
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { eveningDue } from "@/lib/auto/scheduler";
 import { loadNotify, newLinkCode, notify, verifyLink } from "@/lib/auto/telegram";
 import { cleanHm, kst } from "@/lib/auto/time";
 import { defaultCycleSpec } from "@/lib/strategies/cycle";
+import { STRATEGIES } from "@/lib/strategies";
 import { updateSettings } from "@/lib/settings/store";
 import type { SavedStrategy } from "@/lib/strategies/library";
 
@@ -158,7 +159,8 @@ describe("저녁 계산", () => {
     // 최고가(시작 이후) 대비 10% 아래
     expect(lv.price).toBeLessThan(lv.close);
     expect(lv.gap).toBeLessThan(0);
-    expect(r.warnings.join(" ")).toContain("보유 수량이 다릅니다");
+    expect(r.notes!.join(" ")).toContain("보유 수량이 다릅니다");
+    expect(r.warnings.join(" ")).not.toContain("보유 수량이 다릅니다");
     // 장중 실시간 매도(기본 켬): 팔 수량까지, 추가 매도 단계 가격도 같이
     expect(r.intraday).toBe(true);
     expect(lv.qty).toBeGreaterThan(0);
@@ -352,3 +354,26 @@ describe("저녁 계산: 계좌 입출금 반영", () => {
     expect(cleanPlan({ strategy: "saved:월 전부", budget: 1_000_000, flows: false }, "owner", today, [monthly]).flows).toBe(false);
   });
 });
+
+describe("저녁 계산: 전략 수치·반복 안내", () => {
+  const today = "2026-11-18";
+  const rot = STRATEGIES_FOR_TEST();
+  const data = { "069500": bars(today, 300, (i) => 40_000 * (1 + i * 0.001)), "133690": bars(today, 300, (i) => 90_000 * (1 - i * 0.0005)) };
+
+  it("모멘텀 표를 결과에 담고 알림엔 한 줄, 매일 같은 설명은 알림에서 뺌", async () => {
+    const r = await runEvening({ strategy: rot, label: "회전", tickers: ["069500", "133690"], budget: 1_000_000, startDate: "2026-11-12", enabled: true, updatedAt: "", intraday: false },
+      "manual", { load: async (q) => ({ ...(await loader(data)(q)), warnings: ["배당금·분배금: 2종목의 배당 이력을 반영했습니다 (Yahoo). 배당락일…"] }), now: at(today, "18:00"), env, user: "owner" });
+    expect(r.scores!.cols[0]).toBe("모멘텀 1·3·6·12개월");
+    expect(r.scores!.rows.map((x) => x.ticker)).toEqual(["069500", "133690"]);
+    expect(r.notes!.some((w) => w.startsWith("배당금·분배금"))).toBe(true);
+    expect(r.warnings.some((w) => w.startsWith("배당금·분배금") || w.startsWith("직접 작성한 코드"))).toBe(false);
+    const msg = formatReport(r);
+    expect(msg).toMatch(/모멘텀 1·3·6·12개월: .*\+\d/);
+    expect(msg).not.toContain("배당금·분배금");
+  });
+});
+
+function STRATEGIES_FOR_TEST(): SavedStrategy {
+  const b = STRATEGIES.find((s) => s.id === "rotation_plus")!;
+  return { name: "회전", code: b.code, params: JSON.stringify(Object.fromEntries(b.params.map((x) => [x.key, x.default]))), rebalance: "M", stopLoss: "", takeProfit: "", warmup: 253 };
+}

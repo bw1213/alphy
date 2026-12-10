@@ -6,7 +6,8 @@ import type { Rebalance } from "../engine/types";
 import type { Holding } from "../kis/trading";
 import { generate, normalizeSpec } from "../strategies/builder";
 import { cycle, cycleParams, cycleStatus, cycleWarmup, normalizeCycleSpec } from "../strategies/cycle";
-import { compileStrategy, STRATEGIES, type Params } from "../strategies";
+import { builtinOfCode, compileStrategy, STRATEGIES, type Params } from "../strategies";
+import { splitNotes } from "./notes";
 import { loadSettings } from "../settings/store";
 import { intradayOn, planKind, type AutoPlan } from "./store";
 import { runStrategyCode } from "../sandbox";
@@ -73,11 +74,14 @@ export interface EveningReport {
   flowAdj?: { net: number; base: number; capped?: boolean };
   /** 운용 시작부터 이번 계산의 전략 평가액 흐름 (기록에는 안 남기고 대시보드 그래프용으로 따로 저장) */
   curve?: { start: string; pts: [string, number][] };
+  /** 전략이 계산한 종목별 수치 (모멘텀 등, %) */
+  scores?: { cols: string[]; rows: { ticker: string; name: string; values: (number | null)[] }[] };
+  /** 매일 같은 계산 설명 (알림엔 안 넣음) */
+  notes?: string[];
 }
 
 interface Prepared { fn?: (ctx: any, p: Params) => any; code?: string; p: Params; warmup: number; rebalance: Rebalance; stopLoss: number | null; takeProfit: number | null }
 
-const BUILTIN_CODES = new Set(STRATEGIES.map((s) => s.code));
 const pctFrac = (t: string) => (t.trim() === "" ? null : Number(t) / 100);
 
 export function preparePlan(plan: AutoPlan): Prepared {
@@ -100,7 +104,8 @@ export function preparePlan(plan: AutoPlan): Prepared {
   let p: Params = {};
   try { p = JSON.parse(s.params); } catch { }
   const base = { ...common, p, warmup: s.warmup, rebalance: s.rebalance };
-  return BUILTIN_CODES.has(s.code) ? { ...base, fn: compileStrategy(s.code) } : { ...base, code: s.code };
+  const b = builtinOfCode(s.code);
+  return b ? { ...base, fn: b.targetWeights } : { ...base, code: s.code };
 }
 
 export interface EveningDeps {
@@ -160,7 +165,9 @@ export async function runEvening(plan: AutoPlan, trigger: EveningReport["trigger
   const k = kst(now);
   const base: EveningReport = { runDate: k.date, ranAt: new Date(now).toISOString(), trigger, status: "ok", label: plan.label, orders: [], sellLevels: [], warnings: [] };
   try {
-    return await evening(plan, base, deps);
+    const r = await evening(plan, base, deps);
+    const { warnings, notes } = splitNotes(r);
+    return { ...r, warnings, ...(notes.length ? { notes } : {}) };
   } catch (e) {
     return { ...base, status: "error", error: (e as Error).message };
   }
@@ -264,6 +271,13 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   const curQty = (t: string) => (real ? real.get(t) ?? 0 : btQty.get(t) ?? 0);
 
   const sig = res.signal;
+  if (sig?.scores && Object.keys(sig.scores).length) {
+    const cols = [...new Set(Object.values(sig.scores).flatMap((o) => Object.keys(o)))];
+    const val = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
+    const rows = Object.entries(sig.scores).map(([t, o]) => ({ ticker: t, name: name(t), values: cols.map((c) => val(o[c])) }))
+      .sort((a, b) => (b.values[0] ?? -Infinity) - (a.values[0] ?? -Infinity));
+    r.scores = { cols, rows };
+  }
   if (!sig) r.warnings.push(`준비 기간(${st.warmup}영업일)이 아직 안 끝나 오늘은 신호가 없습니다.`);
   // 주·월·분기 전략은 주기상 매매할 날에만 비중을 맞춤
   const kept = !sig || sig.kept || sig.due === false;
@@ -387,14 +401,21 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
     if (diffs.length) r.warnings.push(`${r.account === "manual" ? "계좌에 기록한 수량과 전략의 보유 수량이 다릅니다 (아직 안내대로 사고팔기 전이거나 체결 가격 차이면 정상)" : "실제 계좌와 전략의 보유 수량이 다릅니다 (아직 자동 주문 전이라 정상일 수 있음)"}: ${diffs.slice(0, 5).join(", ")}${diffs.length > 5 ? " 외" : ""}`);
   }
   if (r.fx && r.fx > 0 && (r.market === "US" || mixed)) for (const l of r.sellLevels) if (!mixed || marketOf(l.ticker) === "US") l.usd = Math.round((l.price / r.fx) * 100) / 100;
-  if (planKind(plan) === "custom") r.warnings.push("직접 작성한 코드 전략입니다. 코드를 고치면 운용 화면에서 다시 저장해야 반영됩니다.");
+  if (planKind(plan) === "custom" && !builtinOfCode(plan.strategy!.code)) r.warnings.push("직접 작성한 코드 전략입니다. 코드를 고치면 운용 화면에서 다시 저장해야 반영됩니다.");
   return r;
 }
 
 export const shortDate = (d: string) => d.slice(5).replace("-", "/");
 const signed = (n: number) => `${n >= 0 ? "+" : "-"}${won(Math.abs(n))}`;
-export const alertWarnings = (r: EveningReport) => r.warnings
-  .filter((w) => !w.startsWith("직접 작성한 코드") && !(r.orders.length && w.includes("보유 수량이 다릅니다")))
+const pct1 = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%`;
+export function scoreLine(r: EveningReport): string | null {
+  const s = r.scores;
+  if (!s?.rows.length) return null;
+  const items = s.rows.filter((x) => x.values[0] != null).slice(0, 8)
+    .map((x) => `${marketOf(x.ticker) === "US" ? x.ticker : x.name} ${pct1(x.values[0]!)}`);
+  return items.length ? `${s.cols[0]}: ${items.join(" · ")}` : null;
+}
+export const alertWarnings = (r: EveningReport) => splitNotes(r).warnings
   .map((w) => w.replace(/ \(아직 [^)]*\)/, ""))
   .slice(0, 2);
 
@@ -428,6 +449,8 @@ export function formatReport(r: EveningReport): string {
     lines.push(r.intraday ? `장중 매도 기준${r.market === "US" || mixed ? "" : " (시장가)"}` : "매도 기준 (종가 확인, 다음 날 매도)");
     for (const s of r.sellLevels) lines.push(`- ${withCode(s.name, s.ticker)} ${won(s.price)} ${s.kind === "take_profit" ? "이상" : "이하"}${r.intraday && s.qty ? ` ${s.qty}주` : ""} (${s.gap >= 0 ? "+" : ""}${s.gap.toFixed(1)}%)`);
   }
+  const sc = scoreLine(r);
+  if (sc) lines.push(sc);
   if (r.holdingsFrom === "backtest") lines.push("※ 계좌를 못 읽어 전략 보유로 계산");
   for (const w of alertWarnings(r)) lines.push(`※ ${w}`);
   return lines.join("\n");

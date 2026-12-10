@@ -133,3 +133,28 @@ describe("현금·금리 ETF만 있을 때 매일 계산 (ctx.state.flatDaily)",
     expect(res.trades[0].date >= "2020-05-13" && res.trades[0].date <= "2020-05-20").toBe(true);
   });
 });
+
+describe("전략 계산 수치 (ctx.scores)", () => {
+  it("모멘텀 회전(조절)은 마지막 날 종목별 모멘텀·기준까지·3개월·변동성을 남김", () => {
+    const res = run("rotation_plus", { UP: walk(0.002, 0.01), DOWN: walk(-0.002, 0.01) });
+    const sc = res.signal!.scores!;
+    expect(Object.keys(sc.UP)).toEqual(["모멘텀 1·3·6·12개월", "0% 넘으려면", "3개월", "변동성"]);
+    expect(sc.UP["모멘텀 1·3·6·12개월"]).toBeGreaterThan(0);
+    expect(sc.UP["0% 넘으려면"]).toBeNaN();
+    expect(sc.DOWN["모멘텀 1·3·6·12개월"]).toBeLessThan(0);
+    const need = sc.DOWN["0% 넘으려면"];
+    expect((1 + need / 100) * (1 + sc.DOWN["모멘텀 1·3·6·12개월"] / 100)).toBeCloseTo(1, 6);
+    const ens = run("rotation_plus", { UP: walk(0.002, 0.01) }, { ...defaults("rotation_plus"), ens: 1 }).signal!.scores!;
+    expect(Object.keys(ens.UP).slice(0, 2)).toEqual(["모멘텀 1·3·6·12개월", "모멘텀 3·6·12개월"]);
+  });
+
+  it("예전 버전 기본 전략 코드로 저장한 전략도 지금 기본 전략으로 알아봄", async () => {
+    const { builtinOfCode } = await import("@/lib/strategies");
+    const { readFileSync } = await import("fs");
+    const old = readFileSync(new URL("./fixtures/rotation-plus-2026-12-08.txt", import.meta.url), "utf8");
+    expect(old).not.toBe(def("rotation_plus").code);
+    expect(builtinOfCode(old)?.id).toBe("rotation_plus");
+    expect(builtinOfCode(def("rotation").code)?.id).toBe("rotation");
+    expect(builtinOfCode(old + "\nctx.notes = {};")).toBeUndefined();
+  });
+});
