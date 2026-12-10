@@ -4,7 +4,7 @@ import { OWNER_ID } from "@/lib/settings/userdir";
 import { updateSettings } from "@/lib/settings/store";
 import { loadStrategies } from "@/lib/strategies/library";
 import { cleanPlan, keepRealConfirm, loadLog, loadPlan, planKind, savePlan } from "@/lib/auto/store";
-import { loadPerf, perfFor, rebase, resetBase, savePerf, summarize } from "@/lib/auto/perf";
+import { loadPerf, perfFor, rebase, resetBase, savePerf, summarize, withCurve } from "@/lib/auto/perf";
 import { loadNotify } from "@/lib/auto/telegram";
 import { checkPassword, clientIp, loginBlockedFor, recordFail } from "@/lib/settings/auth";
 import { checkTradeReady } from "@/lib/kis/access";
@@ -66,7 +66,8 @@ export async function GET(req: Request) {
   const plan = loadPlan(user.id, process.env, acct);
   const account = tradeEnv(kisEnvFor(user, process.env, acct));
   const days = loadDays(user.id, process.env, acct);
-  const perf = plan ? perfFor(loadPerf(user.id, process.env, acct), plan, account) : null;
+  const curve = loadHistory(user.id).curves?.[acct];
+  const perf = plan ? withCurve(perfFor(loadPerf(user.id, process.env, acct), plan, account), curve && curve.label === plan.label && curve.start === plan.startDate ? curve : undefined) : null;
   let lock: string | null = null;
   if (account === "real") { try { checkTradeReady(user, process.env, acct); } catch (e) { lock = (e as Error).message; } }
   return NextResponse.json({

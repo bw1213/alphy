@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountLoss, addPoint, perfFor, rebase, summarize, type PerfFile } from "@/lib/auto/perf";
+import { accountLoss, addPoint, perfFor, rebase, summarize, withCurve, type PerfFile } from "@/lib/auto/perf";
 import { keepRealConfirm, type AutoPlan } from "@/lib/auto/store";
 import { morningStart } from "@/lib/auto/morning";
 
@@ -68,5 +68,17 @@ describe("손익 처음부터", () => {
     expect(r.base).toEqual({ date: "2026-11-17", total: 500_100_000 });
     expect(r.points.every((p) => p.pnl == null)).toBe(true);
     expect(summarize(r)?.pnl).toBeUndefined();
+  });
+});
+
+describe("성과 그래프 전략선", () => {
+  it("마지막 계산의 흐름으로 전략 평가액을 바꾼다", () => {
+    let f = addPoint(perfFor(null, plan, "mock"), { date: "2026-11-01", total: 1_000_000, strategy: 1_000_000 });
+    f = addPoint(f, { date: "2026-11-03", total: 1_010_000, strategy: 990_000 });
+    f = addPoint(f, { date: "2026-11-04", total: 1_020_000, strategy: 1_030_000 });
+    const g = withCurve(f, { start: "2026-11-01", pts: [["2026-11-02", 1_000_000], ["2026-11-03", 1_005_000], ["2026-11-04", 1_015_000]] });
+    expect(g.points.map((p) => p.strategy)).toEqual([1_000_000, 1_005_000, 1_015_000]);
+    expect(g.points.map((p) => p.pnl)).toEqual(f.points.map((p) => p.pnl));
+    expect(withCurve(f, undefined)).toBe(f);
   });
 });
