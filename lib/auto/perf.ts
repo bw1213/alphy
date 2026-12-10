@@ -105,3 +105,14 @@ export function summarize(f: PerfFile | null): PerfSummary | null {
   return { days: f.points.length, strategyPnl, strategyPct: (strategyPnl / b) * 100,
     ...(acct ? { pnl: acct.pnl!, pnlPct: (acct.pnl! / b) * 100, gap: ((acct.pnl! - (acct.strategy - f.budget)) / b) * 100 } : {}) };
 }
+
+/** 기록의 전략 평가액을 마지막 저녁 계산 한 번의 흐름으로 바꿈 (설정이 바뀐 날 전략선이 튀지 않게) */
+export function withCurve(f: PerfFile, curve: { start: string; pts: [string, number][] } | undefined): PerfFile {
+  if (!curve?.pts.length) return f;
+  const at = (d: string) => {
+    let v: number | null = d >= curve.start ? curve.pts[0][1] : null;
+    for (const [date, eq] of curve.pts) { if (date > d) break; v = eq; }
+    return v;
+  };
+  return { ...f, points: f.points.map((p) => { const v = at(p.date); return v == null ? p : { ...p, strategy: v }; }) };
+}
