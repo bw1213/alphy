@@ -71,6 +71,8 @@ export interface EveningReport {
   /** 휴장이 아니라 지난 계산 뒤로 새 시세가 없어 건너뜀 */
   noData?: boolean;
   flowAdj?: { net: number; base: number; capped?: boolean };
+  /** 운용 시작부터 이번 계산의 전략 평가액 흐름 (기록에는 안 남기고 대시보드 그래프용으로 따로 저장) */
+  curve?: { start: string; pts: [string, number][] };
 }
 
 interface Prepared { fn?: (ctx: any, p: Params) => any; code?: string; p: Params; warmup: number; rebalance: Rebalance; stopLoss: number | null; takeProfit: number | null }
@@ -225,6 +227,7 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   const E = last?.equity ?? plan.budget;
   r.equity = Math.round(E);
   r.cash = Math.round(last?.cash ?? plan.budget);
+  r.curve = { start: plan.startDate, pts: res.equity.filter((x) => x.date >= plan.startDate).map((x) => [x.date, Math.round(x.equity)]) };
   const name = (t: string) => d.names[t] ?? t;
   const close = (t: string) => { const b = d.data[t]; return b?.length ? b[b.length - 1].close : NaN; };
   const btQty = new Map(res.finalPositions.map((x) => [x.ticker, x.qty]));

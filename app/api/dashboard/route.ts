@@ -30,6 +30,15 @@ export async function GET(req: Request) {
   const logs = loadManualLog(user.id);
   const plan = loadPlan(user.id);
   const autoLast = plan ? loadLog(user.id).find((r) => r.status === "ok") ?? null : null;
+  const fresh = (id: string, p: { label: string; startDate: string } | null | undefined) => {
+    const c = h.curves?.[id];
+    return c && p && c.label === p.label && c.start === p.startDate ? [[id, c] as const] : [];
+  };
+  const curves = Object.fromEntries([
+    ...fresh(KIS_ID, plan),
+    ...extraKisAccounts(user.id).flatMap((a) => fresh(a.id, loadPlan(user.id, process.env, a.id))),
+    ...loadAccounts(user.id).flatMap((a) => fresh(a.id, a.plan)),
+  ]);
   const pick = (r: { runDate: string; orders: unknown[]; equity?: number; label: string } | null | undefined) => r ? { runDate: r.runDate, orders: r.orders, equity: r.equity ?? null, label: r.label } : null;
   return NextResponse.json({
     today: kst().date,
@@ -37,6 +46,7 @@ export async function GET(req: Request) {
     ...(() => { const m = mergedHistory(user.id, h); return { points: m.points, retFlows: m.flows }; })(),
     flows: h.flows ?? {},
     starts: h.starts ?? {},
+    curves,
     events: h.events ?? {},
     pending: h.pending ?? {},
     kis: hasKisAccount(user) ? { view: h.kis ?? null, plan: plan ? { label: plan.label, budget: plan.budget, enabled: plan.enabled, market: planMarket(plan) } : null, last: pick(autoLast) } : null,

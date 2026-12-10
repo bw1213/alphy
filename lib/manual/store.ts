@@ -304,6 +304,7 @@ export function appendManualLog(accountId: string, r: EveningReport, user: strin
   const ids = new Set(loadAccounts(user, e).map((a) => a.id));
   const next: Record<string, EveningReport[]> = {};
   for (const [k, v] of Object.entries(all)) if (ids.has(k)) next[k] = v;
-  next[accountId] = [r, ...(next[accountId] ?? []).filter((x) => !(x.runDate === r.runDate && x.trigger === r.trigger))].slice(0, MAX_LOG);
+  const { curve: _curve, ...entry } = r;
+  next[accountId] = [entry, ...(next[accountId] ?? []).filter((x) => !(x.runDate === r.runDate && x.trigger === r.trigger))].slice(0, MAX_LOG);
   writeUserFile("manual-log.json", JSON.stringify(next), user, e);
 }
