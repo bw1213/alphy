@@ -1,6 +1,8 @@
 import type { StrategyContext } from "../engine/context";
 import type { Rebalance, Weights } from "../engine/types";
 import { STRATEGY_LIB } from "./cycle";
+import { codeHash } from "./codeHash";
+import { LEGACY_CODES } from "./legacyCodes.gen";
 
 export interface ParamSpec {
   key: string;
@@ -167,6 +169,7 @@ const score = (t) => {
   return r.every(Number.isFinite) ? (r[0] + r[1] + r[2] + r[3]) / 4 * 100 : NaN;
 };
 const ok = ctx.tickers.filter((t) => ctx.close(t) > 0 && Number.isFinite(score(t)));
+for (const t of ok) ctx.scores[t] = { "모멘텀": score(t), [\`\${p.minMom}% 넘으려면\`]: score(t) <= p.minMom ? ((1 + p.minMom / 100) / (1 + score(t) / 100) - 1) * 100 : NaN };
 const ranked = [...ok].sort((a, b) => score(b) - score(a));
 const picks = ranked.slice(0, p.topK).filter((t) => score(t) > p.minMom);
 const w = {};
@@ -297,6 +300,20 @@ const one = (lb, K) => {
   }
   return { w, ranked, picks, scale, safe };
 };
+const lbName = ["1·3·6·12개월", "최근 무게", "3·6·12개월", "6개월", "12개월(1개월 빼고)"];
+const lbs = p.ens === 1 ? [0, 2] : [p.lb ?? 0];
+for (const t of ctx.tickers) {
+  if (!(ctx.close(t) > 0) || t === park) continue;
+  const ms = lbs.map((lb) => score(t, lb));
+  if (!ms.some(Number.isFinite)) continue;
+  const s = {};
+  lbs.forEach((lb, k) => { s[\`모멘텀 \${lbName[lb] ?? lbName[0]}\`] = ms[k]; });
+  const best = Math.max(...ms.filter(Number.isFinite));
+  s[\`\${p.minMom}% 넘으려면\`] = best <= p.minMom && !lbs.includes(4) ? ((1 + p.minMom / 100) / (1 + best / 100) - 1) * 100 : NaN;
+  s["3개월"] = R(t, 63) * 100;
+  s["변동성"] = vol(t) * Math.sqrt(252) * 100;
+  ctx.scores[t] = s;
+}
 if (p.every > 1) {
   const mi = Number(ctx.date.slice(0, 4)) * 12 + Number(ctx.date.slice(5, 7)) - 1 + (p.offset || 0);
   if (mi % p.every !== 0 && ctx.held().length) {
@@ -352,6 +369,14 @@ for (const t in w) { w[t] *= k; ctx.notes[t] = \`위험 균형 \${(w[t] * 100).t
 return w;`;
 
 /** 코드 문자열 → 함수. 브라우저(사용자 본인 PC)에서만 실행된다. 코드에서는 lib.cycle 같은 도우미도 쓸 수 있다. */
+/** 기본 전략 코드(예전 버전 포함)로 저장한 내 전략이면 그 기본 전략 */
+export function builtinOfCode(code: string): StrategyDef | undefined {
+  const same = STRATEGIES.find((s) => s.code === code);
+  if (same) return same;
+  const id = LEGACY_CODES[codeHash(code)];
+  return id ? STRATEGIES.find((s) => s.id === id) : undefined;
+}
+
 export function compileStrategy(code: string): (ctx: StrategyContext, p: Params) => Weights | null | undefined {
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   const fn = new Function("ctx", "p", "lib", `"use strict";\n${code}`) as (ctx: StrategyContext, p: Params, lib: typeof STRATEGY_LIB) => Weights | null;

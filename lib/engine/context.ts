@@ -41,6 +41,8 @@ export class StrategyContext {
   exact = false;
   /** 종목별 매매 이유를 남기면 거래 내역에 그대로 표시됨: ctx.notes[t] = "적립 매수" */
   notes: Record<string, string> = {};
+  /** 종목별 계산 수치(이름 → 값, %). 마지막 날 것을 매일 계산 결과에 표로 보여 줌: ctx.scores[t] = { "모멘텀": 12.3 } */
+  scores: Record<string, Record<string, number>> = {};
   /** 장중 매도 모드인지 (설정의 intraday). 이 모드에서만 stops 가 쓰임 */
   intraday = false;
   /** true 면 종가·수익률·이동평균·변동성을 배당·분배금을 다시 넣은 값으로 계산 (매매 가격은 그대로) */

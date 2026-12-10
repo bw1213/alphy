@@ -4,7 +4,7 @@
  * 금액은 owner 가 점검 키를 발급해 직접 요청한 것이라 보여 준다 (자동 매매 점검과 같은 기준).
  */
 import { OWNER_ID } from "../settings/userdir";
-import { STRATEGIES } from "../strategies";
+import { builtinOfCode, STRATEGIES } from "../strategies";
 import { loadAccounts, loadManualLog } from "../manual/store";
 
 type Env = Record<string, string | undefined>;
@@ -19,7 +19,7 @@ export function manualReport(e: Env = process.env, logs = 3) {
       const p = a.plan;
       const s = p?.strategy;
       // 내 전략 코드가 기본 전략 코드와 같으면 그 id (서버 백테스트로 다시 돌릴 때 씀)
-      const builtin = p ? (s ? STRATEGIES.find((x) => x.code === s.code)?.id ?? null : p.builtin ?? null) : null;
+      const builtin = p ? (s ? builtinOfCode(s.code)?.id ?? null : p.builtin ?? null) : null;
       return {
         id: a.id, name: a.name, broker: a.broker, cash: a.cash, others: a.others ?? "sell",
         positions: a.positions.map((x) => ({ ticker: x.ticker, name: x.name ?? null, qty: x.qty, avgPrice: x.avgPrice })),

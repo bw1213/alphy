@@ -11,6 +11,7 @@ import type { ManualPosition, ManualTrade, FeeRates } from "@/lib/manual/store";
 import type { PriceBook } from "@/lib/manual/value";
 import { fetchJob } from "@/lib/client/fetchData";
 import Info from "@/components/Info";
+import { Notes, Scores } from "@/components/accounts/ReportParts";
 import AppNav from "@/components/AppNav";
 import AccountList from "@/components/AccountList";
 import AccountReturn from "@/components/accounts/AccountReturn";
@@ -87,6 +88,7 @@ function Guide({ r, onRecord, done }: { r: EveningReport; onRecord: (o: AutoOrde
           </table></div>
         </>
       )}
+      <Scores r={r} />
       {short && <p className="help" style={{ color: "var(--bad)" }}>매수에 약 {won(buy)}이 필요한데 예수금과 매도 대금을 합쳐 약 {won((r.accountCash ?? 0) + sell)}입니다. 입금하거나 수량을 줄이세요.</p>}
       {r.sellLevels.length > 0 && (
         <>
@@ -100,7 +102,7 @@ function Guide({ r, onRecord, done }: { r: EveningReport; onRecord: (o: AutoOrde
           
         </>
       )}
-      {r.warnings.map((w, i) => <p key={i} className="help">※ {w}</p>)}
+      <Notes r={r} />
     </div>
   );
 }

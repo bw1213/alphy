@@ -21,7 +21,7 @@ import { compareIndices, summarize } from "../engine/metrics";
 import type { Bar, Rebalance } from "../engine/types";
 import { generate, normalizeSpec } from "../strategies/builder";
 import { cycle, cycleParams, cycleStatus, cycleWarmup, normalizeCycleSpec } from "../strategies/cycle";
-import { compileStrategy, STRATEGIES, type Params } from "../strategies";
+import { builtinOfCode, compileStrategy, STRATEGIES, type Params } from "../strategies";
 import { loadStrategies, type SavedStrategy } from "../strategies/library";
 import { passwordConfigured, totpEnabled } from "../settings/auth";
 import { listInvites, listUsers } from "../settings/users";
@@ -44,7 +44,7 @@ export function buildInfo(e: Env = process.env) {
 }
 
 type StrategyKind = "cycle" | "builder" | "custom";
-const kindOf = (s: SavedStrategy): StrategyKind => (s.cycle ? "cycle" : s.builder ? "builder" : "custom");
+const kindOf = (s: SavedStrategy): StrategyKind | "builtin-code" => (s.cycle ? "cycle" : s.builder ? "builder" : builtinOfCode(s.code) ? "builtin-code" : "custom");
 
 /** 캐시 폴더 요약 (파일 이름은 내보내지 않고 개수·크기·최근 수정 시각만). 설정 폴더는 제외 */
 function cacheSummary(root = path.join(process.cwd(), ".cache"), conf = configDir()) {
@@ -245,6 +245,12 @@ export function prepareStrategy(r: DiagBacktestRequest, e: Env = process.env): P
   if (s.builder) {
     const g = generate(normalizeSpec(s.builder));
     return { ...common, kind: "builder", fn: compileStrategy(g.code), p: g.params, warmup: g.warmup, rebalance: s.rebalance, needsTickers: false };
+  }
+  const bc = builtinOfCode(s.code);
+  if (bc) {
+    let p: Params = {};
+    try { p = JSON.parse(s.params); } catch { }
+    return { ...common, kind: "builtin-code", fn: bc.targetWeights, p, warmup: s.warmup, rebalance: s.rebalance, needsTickers: false };
   }
   throw new Error(`'${name}' 은(는) 직접 작성한 코드 전략이라 서버에서 실행하지 않습니다(보안). 화면에서 돌려 주세요.`);
 }

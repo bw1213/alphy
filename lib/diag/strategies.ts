@@ -6,7 +6,7 @@
  * - 같은 이름이 있으면 overwrite: true 일 때만, 그것도 기본 전략 코드로 된 항목만 덮어씀(직접 쓴 코드는 건드리지 않음).
  */
 import { normalizeTicker } from "../data/market";
-import { STRATEGIES } from "../strategies";
+import { builtinOfCode, STRATEGIES } from "../strategies";
 import { loadStrategies, upsertStrategy, type SavedStrategy } from "../strategies/library";
 import { cleanUniverse } from "../strategies/universe";
 
@@ -31,8 +31,6 @@ export class DiagStrategyError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
 
-const BUILTIN_CODES = new Set(STRATEGIES.map((s) => s.code));
-
 export function saveBuiltinStrategy(body: DiagStrategyRequest, e: Env = process.env, now = new Date()): SavedStrategy {
   const def = STRATEGIES.find((s) => s.id === body?.builtin);
   if (!def) throw new DiagStrategyError(`기본 전략 id 가 아닙니다. 쓸 수 있는 것: ${STRATEGIES.map((s) => s.id).join(", ")}`);
@@ -47,7 +45,7 @@ export function saveBuiltinStrategy(body: DiagStrategyRequest, e: Env = process.
   }
   const old = loadStrategies(e).find((s) => s.name === name);
   if (old && !body.overwrite) throw new DiagStrategyError(`'${name}' 이름의 전략이 이미 있습니다. 바꾸려면 overwrite: true`, 409);
-  if (old && !BUILTIN_CODES.has(old.code)) throw new DiagStrategyError(`'${name}'은 직접 작성한 코드 전략이라 덮어쓰지 않습니다. 다른 이름을 쓰세요.`, 409);
+  if (old && !builtinOfCode(old.code)) throw new DiagStrategyError(`'${name}'은 직접 작성한 코드 전략이라 덮어쓰지 않습니다. 다른 이름을 쓰세요.`, 409);
   const pct = (x: number | null) => (x ? String(Math.round(x * 1000) / 10) : "");
   const universe = cleanUniverse({ mode: "list", size: 100, pit: false, tickers: tickers.join(", "), backfill: body.backfill ? { on: true, picks: {} } : undefined });
   const item = {

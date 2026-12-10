@@ -363,9 +363,10 @@ export function runBacktest(opt: RunOptions): BacktestResult {
         const weights = w ? Object.fromEntries(Object.entries(cleanWeights(w)).map(([t, x]) => [t, x === HOLD ? nowW(t) : x]))
           : Object.fromEntries(Object.keys(pos).map((t) => [t, nowW(t)]));
         const notes = Object.keys(lastCtx.notes ?? {}).length ? { ...lastCtx.notes } : undefined;
+        const scores = Object.keys(lastCtx.scores ?? {}).length ? lastCtx.scores : undefined;
         const nextStops = intraday ? Object.fromEntries(Object.entries(lastCtx.stops).filter(([, v]) => v?.length)) : {};
         signal = {
-          date: d, kept: !w, due: dueOnLastDay(dates, st.rebalance) || startReb(i) || flatDue(i), ...(notes ? { notes } : {}), ...(Object.keys(nextStops).length ? { stops: nextStops } : {}),
+          date: d, kept: !w, due: dueOnLastDay(dates, st.rebalance) || startReb(i) || flatDue(i), ...(notes ? { notes } : {}), ...(scores ? { scores } : {}), ...(Object.keys(nextStops).length ? { stops: nextStops } : {}),
           picks: Object.entries(weights).map(([t, weight]) => ({ ticker: t, weight, close: P.closeFilled[col(t)][i] }))
             .sort((a, b) => b.weight - a.weight),
         };
