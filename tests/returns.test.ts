@@ -2,9 +2,10 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { accountReturns, combinedReturns, since } from "@/lib/manual/returns";
+import { accountReturns, combinedReturns, since, strategyLine } from "@/lib/manual/returns";
 import { loadAccounts, saveAccounts, type ManualAccount } from "@/lib/manual/store";
-import { addFlow, deleteFlow, loadHistory, putFlow, recordEdit, refreshHistory, saveHistory } from "@/lib/manual/value";
+import { addFlow, deleteFlow, loadHistory, putFlow, recordEdit, refreshHistory, saveCurve, saveHistory } from "@/lib/manual/value";
+import { appendLog, loadLog } from "@/lib/auto/store";
 
 let dir: string;
 let env: Record<string, string | undefined>;
@@ -155,5 +156,41 @@ describe("저녁 알림 한 번에", () => {
     const big = "x".repeat(3000);
     expect(packMessages([big, big], "머리").length).toBe(2);
     expect(packMessages(["y".repeat(5000)])[0].length).toBeLessThanOrEqual(4000);
+  });
+});
+
+describe("strategyLine", () => {
+  const curve = { start: "2026-12-02", pts: [["2026-12-02", 1000], ["2026-12-03", 1100], ["2026-12-04", 1100], ["2026-12-05", 1210]] as [string, number][] };
+  const pts = [
+    { date: "2026-12-01", total: 500 },
+    { date: "2026-12-02", total: 2000 },
+    { date: "2026-12-03", total: 2150 },
+    { date: "2026-12-04", total: 3150 },
+    { date: "2026-12-05", total: 3400 },
+  ];
+  it("운용 시작 뒤 첫 계좌 평가액에서 출발해 전략 수익률을 따른다", () => {
+    expect(strategyLine(pts, [], curve)).toEqual([null, 2000, 2200, 2200, 2420]);
+  });
+  it("입출금은 그날 전략 평가액으로 몫을 더한다", () => {
+    const flows = [{ id: "a", date: "2026-12-04", amount: 1000, at: "2026-12-04T01:00:00.000Z" }];
+    expect(strategyLine(pts, flows, curve)).toEqual([null, 2000, 2200, 3200, 3520]);
+  });
+  it("첫 매매일 전 운용 시작일도 처음 금액에서 출발한다", () => {
+    const late = { ...curve, start: "2026-12-01" };
+    expect(strategyLine(pts, [], late)).toEqual([500, 500, 550, 550, 605]);
+  });
+  it("운용 시작 뒤 기록이 없으면 그리지 않는다", () => {
+    expect(strategyLine(pts.slice(0, 1), [], curve)).toEqual([null]);
+  });
+});
+
+describe("전략 흐름 저장", () => {
+  it("정상 계산만 계좌별로 저장하고 매매 기록에는 남기지 않는다", () => {
+    const r = { runDate: "2026-12-05", ranAt: "", trigger: "schedule" as const, status: "ok" as const, label: "전략", orders: [], sellLevels: [], warnings: [], curve: { start: "2026-12-02", pts: [["2026-12-02", 1000]] as [string, number][] } };
+    saveCurve("u1", "kis", r, env);
+    saveCurve("u1", "m1", { ...r, status: "error" }, env);
+    expect(loadHistory("u1", env).curves).toEqual({ kis: { label: "전략", start: "2026-12-02", pts: [["2026-12-02", 1000]] } });
+    appendLog(r, "u1", env);
+    expect(loadLog("u1", env)[0].curve).toBeUndefined();
   });
 });

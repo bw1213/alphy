@@ -115,7 +115,8 @@ export function loadLog(user: string = OWNER_ID, e: Env = process.env, acct: str
 }
 
 export function appendLog(r: EveningReport, user: string = OWNER_ID, e: Env = process.env, acct: string = KIS_ID): EveningReport[] {
-  const list = [r, ...loadLog(user, e, acct).filter((x) => !(x.runDate === r.runDate && x.trigger === r.trigger))].slice(0, MAX_LOG);
+  const { curve: _curve, ...entry } = r;
+  const list = [entry, ...loadLog(user, e, acct).filter((x) => !(x.runDate === r.runDate && x.trigger === r.trigger))].slice(0, MAX_LOG);
   writeUserFile(acctFile("auto-log.json", acct), JSON.stringify(list), user, e);
   return list;
 }

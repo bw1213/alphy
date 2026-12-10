@@ -186,3 +186,27 @@ export function indexMoney(list: ReturnPoint[], bars: IndexClose[]): { value: nu
   const value = units * pxEnd;
   return { value, profit: value - sum.invested };
 }
+
+/**
+ * 계좌가 전략을 그대로 따랐다면의 평가액. 운용 시작 뒤 첫 기록의 계좌 평가액에서 출발해
+ * 마지막 저녁 계산의 전략 평가액 흐름을 따르고, 입출금은 그날 전략 평가액으로 몫을 더하고 뺀다.
+ */
+export function strategyLine(points: ValuePoint[], flows: Flow[], curve: { start: string; pts: [string, number][] }): (number | null)[] {
+  const bars = curve.pts.map(([date, close]) => ({ date, close }));
+  const val = (d: string) => closeOn(bars, d) ?? (d >= curve.start ? bars[0]?.close ?? null : null);
+  const a = points.findIndex((p) => p.date >= curve.start);
+  const c0 = a >= 0 ? val(points[a].date) : null;
+  if (a < 0 || !c0) return points.map(() => null);
+  let units = points[a].total / c0;
+  const later = flows.map((f) => ({ f, i: flowIndex(points, f) })).filter((x) => x.i > a).sort((x, y) => x.i - y.i || x.f.date.localeCompare(y.f.date));
+  let k = 0;
+  return points.map((p, i) => {
+    if (i < a) return null;
+    for (; k < later.length && later[k].i <= i; k++) {
+      const px = val(later[k].f.date) ?? c0;
+      units = Math.max(0, units + later[k].f.amount / px);
+    }
+    const c = val(p.date);
+    return c ? Math.round(units * c) : null;
+  });
+}

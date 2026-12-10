@@ -83,15 +83,25 @@ export interface History {
   events?: Record<string, BrokerEvent[]>;
   /** 확인을 기다리는 한국투자증권 평가액 차이 */
   pending?: Record<string, PendingFlow[]>;
+  /** 계좌별 마지막 저녁 계산의 전략 평가액 흐름 (운용 시작부터) */
+  curves?: Record<string, StrategyCurve>;
 }
+
+export interface StrategyCurve { label: string; start: string; pts: [string, number][] }
 
 export const MAX_POINTS = 20_000;
 
 export function loadHistory(user: string = OWNER_ID, e: Env = process.env): History {
   try {
     const j = JSON.parse(fs.readFileSync(userFile("manual-history.json", user, e), "utf8"));
-    return { prices: j?.prices ?? null, points: j?.points && typeof j.points === "object" ? j.points : {}, kis: j?.kis ?? null, ...(j?.kisViews && typeof j.kisViews === "object" ? { kisViews: j.kisViews } : {}), flows: j?.flows && typeof j.flows === "object" ? j.flows : {}, starts: j?.starts && typeof j.starts === "object" ? j.starts : {}, ...(j?.events && typeof j.events === "object" ? { events: j.events } : {}), ...(j?.pending && typeof j.pending === "object" ? { pending: j.pending } : {}) };
+    return { prices: j?.prices ?? null, points: j?.points && typeof j.points === "object" ? j.points : {}, kis: j?.kis ?? null, ...(j?.kisViews && typeof j.kisViews === "object" ? { kisViews: j.kisViews } : {}), flows: j?.flows && typeof j.flows === "object" ? j.flows : {}, starts: j?.starts && typeof j.starts === "object" ? j.starts : {}, ...(j?.events && typeof j.events === "object" ? { events: j.events } : {}), ...(j?.pending && typeof j.pending === "object" ? { pending: j.pending } : {}), ...(j?.curves && typeof j.curves === "object" ? { curves: j.curves } : {}) };
   } catch { return { prices: null, points: {}, kis: null, flows: {}, starts: {} }; }
+}
+
+export function saveCurve(user: string, acct: string, r: { status: string; label: string; curve?: { start: string; pts: [string, number][] } }, e: Env = process.env): void {
+  if (r.status !== "ok" || !r.curve?.pts.length) return;
+  const h = loadHistory(user, e);
+  saveHistory({ ...h, curves: { ...(h.curves ?? {}), [acct]: { label: r.label, ...r.curve } } }, user, e);
 }
 
 export const kisViewIn = (h: History, acct: string = KIS_ID): KisView | null => (acct === KIS_ID ? h.kis ?? null : h.kisViews?.[acct] ?? null);

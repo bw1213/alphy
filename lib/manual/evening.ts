@@ -6,7 +6,7 @@ import type { Holding } from "../kis/trading";
 import { formatReport, runEvening, type EveningDeps, type EveningReport } from "../auto/evening";
 import { notify } from "../auto/telegram";
 import { planMarket } from "../auto/session";
-import { loadHistory } from "./value";
+import { loadHistory, saveCurve } from "./value";
 import { appendManualLog, loadAccounts, loadManualLog, type ManualAccount } from "./store";
 
 type Env = Record<string, string | undefined>;
@@ -41,6 +41,7 @@ export async function manualEveningFor(user: string, trigger: EveningReport["tri
       ? (logs[a.id] ?? []).find((x) => x.status === "ok" && x.label === a.plan!.label && !(a.plan!.updatedAt > x.ranAt))?.dataDate : undefined;
     const r = (await runManual(a, trigger, { env: e, prevDataDate, load: opts.load, now: opts.now, user }))!;
     appendManualLog(a.id, r, user, e);
+    try { saveCurve(user, a.id, r, e); } catch { }
     out.reports[a.id] = r;
     if (r.status === "error") out.fail++; else out.ok++;
     if (opts.notify !== false && r.status !== "holiday") {
