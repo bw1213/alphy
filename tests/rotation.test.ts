@@ -111,6 +111,14 @@ describe("모멘텀 회전(조절) 고르는 법 바꾸기", () => {
     expect(Object.keys(firstBuys(run("rotation_plus", d(), { ...p1(), er: 63 })))).toEqual(["SMOOTH"]);
     expect(Object.keys(firstBuys(run("rotation_plus", d(), { ...p1(), topK: 1, fip: 1 })))).toEqual(["SMOOTH"]);
   });
+  it("중간선거 해(2022)에만 비중을 줄임", () => {
+    let px = 100;
+    const A = businessDays("2020-01-01", "2022-12-31").map((date, i) => { if (i) px *= 1.002; return { date, open: px, high: px, low: px, close: px, volume: 1e6 }; });
+    const res = run("rotation_plus", { A }, { ...p1(), mid: 50 });
+    const at = (d: string) => res.equity.filter((e) => e.date <= d).at(-1)!;
+    expect(at("2021-12-30").cash / at("2021-12-30").equity).toBeLessThan(0.01);
+    expect(at("2022-06-30").cash / at("2022-06-30").equity).toBeGreaterThan(0.45);
+  });
   it("200일선보다 너무 오른 종목은 뺌", () => {
     const x = { FAST: walk(0.004, 0), SLOW: walk(0.001, 0) };
     expect(Object.keys(firstBuys(run("rotation_plus", x, p1())))).toEqual(["FAST"]);

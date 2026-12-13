@@ -199,6 +199,7 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.hi52  1 = 순위를 모멘텀 대신 1년 최고가에 얼마나 가까운지로 매김 (모멘텀 문턱은 그대로)
 // p.hot   0보다 크면 200일선보다 p.hot% 넘게 올라 있는 종목은 이번 달 후보에서 뺌
 // p.turn  1 = 1년 수익률은 양수인데 최근 1개월이 음수인 종목(꺾이는 중)은 후보에서 뺌
+// p.mid   0보다 크면 미국 중간선거가 있는 해(2002·2006·…·2026)에는 고른 비중을 p.mid% 로 줄이고 남는 몫은 피난처로
 // p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
 ctx.state.flatDaily = p.flatDaily > 0 ? p.flatDaily : 0;
 if (p.tr === 1) ctx.tr = true;
@@ -315,6 +316,7 @@ const one = (lb, K) => {
     }
     if (cnt) scale = Math.min(scale, acc / cnt);
   }
+  if (p.mid > 0 && Number(ctx.date.slice(0, 4)) % 4 === 2) scale = Math.min(scale, p.mid / 100);
   for (const t of Object.keys(w)) w[t] *= scale;
   let safe = null;
   if (p.safe === 1) {
@@ -563,6 +565,7 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "fip", label: "꾸준히 오른 종목 우대 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
       { key: "hi52", label: "1년 최고가에 가까운 순으로 고르기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
       { key: "hot", label: "200일선보다 이만큼(%) 넘게 오른 종목 빼기 (0 끔)", default: 0, min: 0, max: 200, step: 10 },
+      { key: "mid", label: "미국 중간선거 해에 담을 비중(%, 0 끔)", default: 0, min: 0, max: 100, step: 10 },
       { key: "turn", label: "1년 오름·1개월 내림(꺾이는 중) 종목 빼기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
     ],
     rebalance: "M", stopLoss: null, takeProfit: null,
