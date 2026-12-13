@@ -101,6 +101,23 @@ describe("모멘텀 회전 (조절 많은 버전)", () => {
   });
 });
 
+describe("모멘텀 회전(조절) 고르는 법 바꾸기", () => {
+  const d = () => ({ SMOOTH: walk(0.002, 0), JUMPY: walk(0.003, 0.03) });
+  const p1 = () => ({ ...defaults("rotation_plus"), topK: 1 });
+  it("기본은 모멘텀이 큰 출렁이는 종목", () => {
+    expect(Object.keys(firstBuys(run("rotation_plus", d(), p1())))).toEqual(["JUMPY"]);
+  });
+  it("효율 비율·꾸준히 오른 날 우대는 곧게 오르는 종목", () => {
+    expect(Object.keys(firstBuys(run("rotation_plus", d(), { ...p1(), er: 63 })))).toEqual(["SMOOTH"]);
+    expect(Object.keys(firstBuys(run("rotation_plus", d(), { ...p1(), topK: 1, fip: 1 })))).toEqual(["SMOOTH"]);
+  });
+  it("200일선보다 너무 오른 종목은 뺌", () => {
+    const x = { FAST: walk(0.004, 0), SLOW: walk(0.001, 0) };
+    expect(Object.keys(firstBuys(run("rotation_plus", x, p1())))).toEqual(["FAST"]);
+    expect(Object.keys(firstBuys(run("rotation_plus", x, { ...p1(), hot: 30 })))).toEqual(["SLOW"]);
+  });
+});
+
 describe("현금·금리 ETF만 있을 때 매일 계산 (ctx.state.flatDaily)", () => {
   const strat = (flat: number, calls: string[]) => (ctx: any) => {
     ctx.state.flatDaily = flat;
