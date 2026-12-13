@@ -11,14 +11,16 @@ import { loadDays } from "../auto/morning";
 import { loadIntradayDays } from "../auto/intraday";
 import { loadState } from "../auto/scheduler";
 import { planMarket } from "../auto/session";
-import { tradeEnv } from "../kis/config";
+import { credentialsFor, tradeEnv } from "../kis/config";
 import { extraKisAccounts, kisAccountIds, kisEnvFor } from "../kis/userkeys";
 import { kisReader } from "../manual/kis";
 import { kisViewOf, loadHistory } from "../manual/value";
+import { getClient, type KisClient } from "../kis/client";
+import { isTossId } from "../settings/userdir";
 
 /** acct: 더 붙인 한국투자증권 계좌 id (없으면 기본 계좌) */
 
-export async function autoReport(acct: string = KIS_ID) {
+export async function autoReport(acct: string = KIS_ID, withRaw = false) {
   const u = getUser(OWNER_ID);
   if (!u) return { error: "관리자 계정이 없습니다" };
   if (!kisAccountIds(u.id).includes(acct)) return { error: "그 계좌가 없습니다", accounts: kisAccountIds(u.id) };
@@ -39,6 +41,13 @@ export async function autoReport(acct: string = KIS_ID) {
       };
     }
   } catch (e) { account = { error: (e as Error).message }; }
+  let raw: unknown;
+  if (withRaw && !isTossId(acct)) {
+    try {
+      const c = credentialsFor(tradeEnv(kisEnvFor(u, process.env, acct)), kisEnvFor(u, process.env, acct));
+      raw = c?.cano ? await kisRawPrices(getClient(c)) : { error: "계좌번호가 없습니다" };
+    } catch (e) { raw = { error: (e as Error).message }; }
+  }
   return {
     acct,
     accounts: [{ id: KIS_ID, name: "한국투자증권" }, ...extraKisAccounts(u.id).map((a) => ({ id: a.id, name: a.name, env: a.env }))],
@@ -52,5 +61,32 @@ export async function autoReport(acct: string = KIS_ID) {
     morning: days.map((d) => ({ date: d.date, market: d.market, env: d.env, phase: d.phase, reason: d.reason, items: d.items.map((i) => ({ side: i.side, ticker: i.ticker, qty: i.qty, status: i.status, filled: i.filledQty, avg: i.avgPrice, error: i.error })), log: d.log.slice(-10) })),
     intraday: intra.map((d) => ({ date: d.date, market: d.market, done: d.done, reason: d.reason, levels: d.levels.length, sells: d.sells.length, log: d.log.slice(-6) })),
     account,
+    ...(raw !== undefined ? { raw } : {}),
   };
+}
+
+const BALANCE_KEYS = ["pdno", "prdt_name", "hldg_qty", "pchs_avg_pric", "pchs_amt", "prpr", "evlu_amt", "evlu_pfls_amt", "evlu_pfls_rt", "fltt_rt", "bfdy_cprs_icdc", "bfdy_buy_qty", "thdt_buyqty", "bfdy_sll_qty", "thdt_sll_qty", "ord_psbl_qty"];
+const SUMMARY_KEYS = ["dnca_tot_amt", "scts_evlu_amt", "tot_evlu_amt", "nass_amt", "pchs_amt_smtl_amt", "evlu_amt_smtl_amt", "evlu_pfls_smtl_amt", "bfdy_tot_asst_evlu_amt", "asst_icdc_amt"];
+const pick = (o: Record<string, unknown> | undefined, keys: string[]) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o![k]]));
+
+/** 증권사 잔고 응답의 가격 필드 원본과 같은 종목의 시세·시간외 시세 원본 (계좌번호 등은 빼고) */
+async function kisRawPrices(client: KisClient) {
+  const { cano, acntPrdtCd } = client.cred;
+  const { body } = await client.call({
+    method: "GET", path: "/uapi/domestic-stock/v1/trading/inquire-balance", trId: client.env === "mock" ? "VTTC8434R" : "TTTC8434R",
+    query: { CANO: cano!, ACNT_PRDT_CD: acntPrdtCd!, AFHR_FLPR_YN: "N", OFL_YN: "", INQR_DVSN: "02", UNPR_DVSN: "01", FUND_STTL_ICLD_YN: "N", FNCG_AMT_AUTO_RDPT_YN: "N", PRCS_DVSN: "00", CTX_AREA_FK100: "", CTX_AREA_NK100: "" },
+  });
+  const rows = ((body.output1 as Record<string, unknown>[]) ?? []).map((r) => pick(r, BALANCE_KEYS));
+  const quotes: Record<string, unknown> = {};
+  for (const code of rows.map((r) => String(r.pdno ?? "")).filter(Boolean).slice(0, 10)) {
+    const q = async (path: string, trId: string) => {
+      try { return (await client.call({ method: "GET", path, trId, query: { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code } })).body.output ?? null; }
+      catch (e) { return { error: (e as Error).message }; }
+    };
+    quotes[code] = {
+      price: await q("/uapi/domestic-stock/v1/quotations/inquire-price", "FHKST01010100"),
+      overtime: await q("/uapi/domestic-stock/v1/quotations/inquire-overtime-price", "FHPST02300000"),
+    };
+  }
+  return { balance: rows, summary: pick(((body.output2 as Record<string, unknown>[]) ?? [])[0], SUMMARY_KEYS), quotes };
 }
