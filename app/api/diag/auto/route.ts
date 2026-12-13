@@ -10,7 +10,7 @@ export const maxDuration = 120;
 const jobs = namedJobs<Awaited<ReturnType<typeof autoReport>>>("diag-auto");
 
 /**
- * 자동 매매 점검 (조회만, ?acct=kis-xxxx 는 더 붙인 계좌): 운용 상태, 성과 기준, 최근 저녁 계산·아침 주문·장중 기록, 지금 잔고 합계.
+ * 자동 매매 점검 (조회만, ?acct=kis-xxxx 는 더 붙인 계좌, ?raw=1 은 증권사 잔고·시세 가격 필드 원본): 운용 상태, 성과 기준, 최근 저녁 계산·아침 주문·장중 기록, 지금 잔고 합계.
  * 증권사 잔고를 읽느라 20초가 넘으면 202 { job } → ?job=<id> 로 이어서 물어봄 (프록시 60초 제한)
  */
 export async function GET(req: Request) {
@@ -18,5 +18,6 @@ export async function GET(req: Request) {
   const id = new URL(req.url).searchParams.get("job");
   if (id) return pollJob(jobs, "diag", id);
   const acct = new URL(req.url).searchParams.get("acct") || undefined;
-  return startJob(jobs, "diag", `auto:${acct ?? ""}`, () => autoReport(acct));
+  const withRaw = new URL(req.url).searchParams.get("raw") === "1";
+  return startJob(jobs, "diag", `auto:${acct ?? ""}:${withRaw ? 1 : 0}`, () => autoReport(acct, withRaw));
 }
