@@ -194,6 +194,12 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.rev   0보다 크면 3년 수익률이 가장 나쁜 종목에 p.rev% 를 담고 나머지는 그만큼 줄임
 // p.eq    0보다 크면 이 전략을 그대로 따른 가상 계좌가 최근 p.eq번 계산의 평균 아래일 때 비중을 p.ecut% 로 줄임
 // p.tr    1 = 수익률·변동성을 배당·분배금까지 넣은 값으로 계산 (분배금이 많은 채권·금리 ETF가 덜 불리하게)
+// p.er    0보다 크면 모멘텀에 최근 p.er일 효율 비율(|n일 변화| ÷ 하루 변화 합, 1에 가까울수록 곧게 오름)을 곱해 순위를 매김
+// p.fip   1 = 모멘텀 상위 2×topK 후보 중 1년 동안 오른 날 비율이 높은(꾸준히 오른) 순으로 topK 를 고름
+// p.hi52  1 = 순위를 모멘텀 대신 1년 최고가에 얼마나 가까운지로 매김 (모멘텀 문턱은 그대로)
+// p.hot   0보다 크면 200일선보다 p.hot% 넘게 올라 있는 종목은 이번 달 후보에서 뺌
+// p.turn  1 = 1년 수익률은 양수인데 최근 1개월이 음수인 종목(꺾이는 중)은 후보에서 뺌
+// p.mid   0보다 크면 미국 중간선거가 있는 해(2002·2006·…·2026)에는 고른 비중을 p.mid% 로 줄이고 남는 몫은 피난처로
 // p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
 ctx.state.flatDaily = p.flatDaily > 0 ? p.flatDaily : 0;
 if (p.tr === 1) ctx.tr = true;
@@ -209,6 +215,28 @@ const score = (t, lb) => {
   return Number.isFinite(m) ? m * 100 : NaN;
 };
 const vol = (t) => ctx.volatility(t, 60);
+const effRatio = (t, n) => {
+  const h = ctx.history(t, n + 1);
+  if (h.length !== n + 1) return NaN;
+  let path = 0;
+  for (let i = 1; i <= n; i++) path += Math.abs(h[i] - h[i - 1]);
+  return path > 0 ? Math.abs(h[n] - h[0]) / path : NaN;
+};
+const upDays = (t) => {
+  const h = ctx.history(t, 253);
+  if (h.length !== 253) return NaN;
+  let up = 0, dn = 0;
+  for (let i = 1; i < 253; i++) { if (h[i] > h[i - 1]) up++; else if (h[i] < h[i - 1]) dn++; }
+  return up + dn ? (up - dn) / (up + dn) : NaN;
+};
+const rankScore = (t, lb) => p.hi52 === 1 ? ctx.close(t) / ctx.highest(t, 252, "close") * 100
+  : p.er > 0 ? score(t, lb) * (effRatio(t, p.er) || 0)
+  : score(t, lb);
+const allowed = (t) => {
+  if (p.hot > 0) { const m = ctx.sma(t, 200); if (Number.isFinite(m) && ctx.close(t) / m - 1 > p.hot / 100) return false; }
+  if (p.turn === 1 && R(t, 252) > 0 && R(t, 21) < 0) return false;
+  return true;
+};
 const parks = p.park === 1 ? ctx.tickers.filter((t) => ctx.close(t) > 0 && Number.isFinite(vol(t)) && vol(t) * Math.sqrt(252) < 0.03) : [];
 const park = parks.sort((a, b) => vol(a) - vol(b))[0] ?? null;
 const parkRest = (w) => {
@@ -246,8 +274,9 @@ const one = (lb, K) => {
   const ok = ctx.tickers.filter((t) => t !== park && ctx.close(t) > 0 && Number.isFinite(score(t, lb)));
   const w = {};
   if (!ok.length) return { w, ranked: [], picks: [], scale: 1, safe: null };
-  const ranked = [...ok].sort((a, b) => score(b, lb) - score(a, lb));
-  const picks = ranked.slice(0, K).filter((t) => score(t, lb) > p.minMom);
+  const ranked = ok.filter(allowed).sort((a, b) => rankScore(b, lb) - rankScore(a, lb));
+  let picks = ranked.filter((t) => score(t, lb) > p.minMom).slice(0, p.fip === 1 ? 2 * K : K);
+  if (p.fip === 1) picks = picks.sort((a, b) => (upDays(b) || -9) - (upDays(a) || -9)).slice(0, K);
   const slot = 1 / K;
   if (p.wmode === 1 && picks.length > 1 && picks.every((t) => Number.isFinite(vol(t)) && vol(t) > 0)) {
     const iv = picks.map((t) => 1 / vol(t)), s = iv.reduce((x, y) => x + y, 0);
@@ -287,6 +316,7 @@ const one = (lb, K) => {
     }
     if (cnt) scale = Math.min(scale, acc / cnt);
   }
+  if (p.mid > 0 && Number(ctx.date.slice(0, 4)) % 4 === 2) scale = Math.min(scale, p.mid / 100);
   for (const t of Object.keys(w)) w[t] *= scale;
   let safe = null;
   if (p.safe === 1) {
@@ -531,6 +561,12 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "eq", label: "전략 흐름 브레이크: 최근 몇 번 계산 평균과 비교(0 끔)", default: 0, min: 0, max: 24, step: 1 },
       { key: "ecut", label: "브레이크 때 남길 비중(%)", default: 50, min: 0, max: 100, step: 10 },
       { key: "tr", label: "분배금 넣은 수익률로 고르기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
+      { key: "er", label: "곧게 오르는 종목 우대: 효율 비율 기간(일, 0 끔)", default: 0, min: 0, max: 252, step: 21 },
+      { key: "fip", label: "꾸준히 오른 종목 우대 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
+      { key: "hi52", label: "1년 최고가에 가까운 순으로 고르기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
+      { key: "hot", label: "200일선보다 이만큼(%) 넘게 오른 종목 빼기 (0 끔)", default: 0, min: 0, max: 200, step: 10 },
+      { key: "mid", label: "미국 중간선거 해에 담을 비중(%, 0 끔)", default: 0, min: 0, max: 100, step: 10 },
+      { key: "turn", label: "1년 오름·1개월 내림(꺾이는 중) 종목 빼기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
     ],
     rebalance: "M", stopLoss: null, takeProfit: null,
     warmup: () => 253,
