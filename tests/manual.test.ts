@@ -10,7 +10,7 @@ import {
   applyTrade, brokerList, cleanAccount, estimateFee, forgetBroker, resetBasis, loadAccounts, loadManualLog, loadTrades, recordTrade, rewriteTrade, saveAccounts, undoLastTrade, type ManualAccount,
 } from "@/lib/manual/store";
 import { formatManual, manualEveningFor, runManual } from "@/lib/manual/evening";
-import { addSnapshot, kisViewOf, lastKrSession, loadHistory, refreshHistory, KIS_ID } from "@/lib/manual/value";
+import { addSnapshot, kisViewOf, lastKrSession, settleClosed, loadHistory, refreshHistory, KIS_ID } from "@/lib/manual/value";
 
 let dir: string;
 let env: Record<string, string | undefined>;
@@ -242,6 +242,17 @@ describe("대시보드 기록", () => {
     expect(kisViewOf(raw, book, fridayOpen).positions[0].price).toBe(107_495);
     const stale = { at: "", map: { "453010": { close: 110_000, date: "2026-12-10" } } };
     expect(kisViewOf(raw, stale, sunday).positions[0].price).toBe(107_495);
+  });
+
+  it("장 닫힌 동안 기록한 점은 지금 주식 평가액으로 맞춤", () => {
+    const list = [
+      { date: "2026-12-11", total: 4_247_368, cash: 38_108, stock: 4_209_260, cost: 0 },
+      { date: "2026-12-13", total: 4_122_918, cash: 38_108, stock: 4_084_810, cost: 0 },
+    ];
+    const out = settleClosed(list, "2026-12-11", "2026-12-14", 4_209_260);
+    expect(out[0]).toEqual(list[0]);
+    expect(out[1].total).toBe(4_247_368);
+    expect(settleClosed(list, null, "2026-12-14", 1)).toBe(list);
   });
 
   it("마지막 정규장 날짜", () => {

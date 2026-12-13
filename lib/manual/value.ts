@@ -165,6 +165,12 @@ export function lastKrSession(now: number): string | null {
   return null;
 }
 
+/** 장이 닫힌 뒤(session 다음 날~오늘 전) 기록한 점은 보유·가격이 지금과 같아야 하므로 주식 평가액을 지금 값으로 맞춤 */
+export function settleClosed(list: Snapshot[], session: string | null, today: string, stock: number): Snapshot[] {
+  if (!session) return list;
+  return list.map((p) => (p.date > session && p.date < today && p.stock !== stock ? { ...p, stock, total: p.cash + stock } : p));
+}
+
 /** 한국투자증권 잔고를 원화로 (미국 보유는 받은 원화 종가, 없으면 달러 × 환율) */
 export function kisViewOf(raw: KisRaw, prices: PriceBook | null, now: number): KisView {
   const session = lastKrSession(now);
@@ -283,7 +289,8 @@ export async function refreshHistory(user: string, opts: { e?: Env; load?: (q: D
     if (raw.events?.length) Object.assign(h, storeEvents(h, id, raw.events, now).history);
     if (raw.eventsNote) warnings.push(raw.eventsNote);
     const stock = k.positions.reduce((a, p) => a + p.value, 0);
-    points[id] = addSnapshot(points[id] ?? [], { date, total: k.total, cash: k.cash, stock: Math.round(stock), cost: Math.round(k.positions.reduce((a, p) => a + p.qty * p.avgPrice, 0)), ...(opts.strategy?.[id] != null ? { strategy: Math.round(opts.strategy[id]!) } : {}), at });
+    const list = raw.us?.holdings.length ? points[id] ?? [] : settleClosed(points[id] ?? [], lastKrSession(now), date, Math.round(stock));
+    points[id] = addSnapshot(list, { date, total: k.total, cash: k.cash, stock: Math.round(stock), cost: Math.round(k.positions.reduce((a, p) => a + p.qty * p.avgPrice, 0)), ...(opts.strategy?.[id] != null ? { strategy: Math.round(opts.strategy[id]!) } : {}), at });
   }
   h.points = points;
   saveHistory(h, user, e);
