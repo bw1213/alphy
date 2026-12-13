@@ -10,7 +10,7 @@ import {
   applyTrade, brokerList, cleanAccount, estimateFee, forgetBroker, resetBasis, loadAccounts, loadManualLog, loadTrades, recordTrade, rewriteTrade, saveAccounts, undoLastTrade, type ManualAccount,
 } from "@/lib/manual/store";
 import { formatManual, manualEveningFor, runManual } from "@/lib/manual/evening";
-import { addSnapshot, kisViewOf, loadHistory, refreshHistory, KIS_ID } from "@/lib/manual/value";
+import { addSnapshot, kisViewOf, lastKrSession, loadHistory, refreshHistory, KIS_ID } from "@/lib/manual/value";
 
 let dir: string;
 let env: Record<string, string | undefined>;
@@ -228,6 +228,27 @@ describe("대시보드 기록", () => {
     const v = kisViewOf({ env: "real", kr: { cash: 0, total: 100, holdings: [] }, us: { holdings: [{ code: "QQQ", name: "QQQ", qty: 1, avgPrice: 1, price: 1, value: 1 }], totalAsset: 5000, cashUsd: 2, fx: 1400 } }, { at: "", map: { QQQ: { close: 1400, date: today } }, fx: 1400 }, 0);
     expect(v.total).toBe(100 + 1400 + 2800);
     expect(v.cash).toBe(2900);
+  });
+
+  it("장이 닫혀 있으면 국내 보유는 마지막 정규장 종가로 평가 (증권사 현재가가 엉뚱해도)", () => {
+    const raw = { env: "real" as const, kr: { cash: 38_108, total: 4_122_918, holdings: [{ code: "453010", name: "PLUS KOFR금리", qty: 38, avgPrice: 110_000, price: 107_495, value: 4_084_810 }] } };
+    const book = { at: "", map: { "453010": { close: 110_770, date: "2026-12-11" } } };
+    const sunday = Date.parse("2026-12-13T14:50:00Z");
+    const v = kisViewOf(raw, book, sunday);
+    expect(v.positions[0].price).toBe(110_770);
+    expect(v.total).toBe(38_108 + 38 * 110_770);
+    expect(v.cash).toBe(38_108);
+    const fridayOpen = Date.parse("2026-12-11T02:00:00Z");
+    expect(kisViewOf(raw, book, fridayOpen).positions[0].price).toBe(107_495);
+    const stale = { at: "", map: { "453010": { close: 110_000, date: "2026-12-10" } } };
+    expect(kisViewOf(raw, stale, sunday).positions[0].price).toBe(107_495);
+  });
+
+  it("마지막 정규장 날짜", () => {
+    expect(lastKrSession(Date.parse("2026-12-13T14:50:00Z"))).toBe("2026-12-11");
+    expect(lastKrSession(Date.parse("2026-12-14T23:00:00Z"))).toBe("2026-12-14");
+    expect(lastKrSession(Date.parse("2026-12-14T03:00:00Z"))).toBeNull();
+    expect(lastKrSession(Date.parse("2026-12-13T22:30:00Z"))).toBe("2026-12-11");
   });
 });
 

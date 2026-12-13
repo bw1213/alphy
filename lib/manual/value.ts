@@ -147,9 +147,36 @@ export async function fetchPrices(tickers: string[], e: Env = process.env, load:
   return { at: new Date(now).toISOString(), map };
 }
 
+/**
+ * 장이 닫혀 있을 때 마지막 정규장 날짜 (장중이면 null). 휴장일은 모름 → 그날 종가가 없어 증권사 값을 그대로 씀.
+ * 실서버(2026-12-13 일요일): 연금저축 계좌 잔고 조회가 금요일 종가(110,770)가 아닌 107,495 를 줌.
+ */
+export function lastKrSession(now: number): string | null {
+  const k = kst(now);
+  const weekday = k.dow >= 1 && k.dow <= 5;
+  if (weekday && k.hm >= "09:00" && k.hm < "15:40") return null;
+  if (weekday && k.hm >= "15:40") return k.date;
+  let d = k.date;
+  for (let i = 0; i < 7; i++) {
+    d = minusDays(d, 1);
+    const dow = new Date(d + "T00:00:00Z").getUTCDay();
+    if (dow >= 1 && dow <= 5) return d;
+  }
+  return null;
+}
+
 /** 한국투자증권 잔고를 원화로 (미국 보유는 받은 원화 종가, 없으면 달러 × 환율) */
 export function kisViewOf(raw: KisRaw, prices: PriceBook | null, now: number): KisView {
-  const positions: KisPosition[] = raw.kr.holdings.map((h) => ({ ticker: h.code, name: h.name, qty: h.qty, avgPrice: h.avgPrice, price: h.price, value: h.value || h.qty * h.price }));
+  const session = lastKrSession(now);
+  let krFix = 0;
+  const positions: KisPosition[] = raw.kr.holdings.map((h) => {
+    const kisValue = h.value || h.qty * h.price;
+    const book = prices?.map[h.code];
+    if (!session || !book || !(book.close > 0) || book.date !== session || book.close === h.price) return { ticker: h.code, name: h.name, qty: h.qty, avgPrice: h.avgPrice, price: h.price, value: kisValue };
+    const value = h.qty * book.close;
+    krFix += value - kisValue;
+    return { ticker: h.code, name: h.name, qty: h.qty, avgPrice: h.avgPrice, price: book.close, value };
+  });
   let note = [raw.note, raw.cashNote].filter(Boolean).join(" ") || undefined;
   const fx = raw.us?.fx && raw.us.fx > 0 ? raw.us.fx : prices?.fx;
   let usValue = 0;
@@ -167,7 +194,7 @@ export function kisViewOf(raw: KisRaw, prices: PriceBook | null, now: number): K
   const usCashKrw = raw.us?.cashUsd != null && fx ? raw.us.cashUsd * fx : 0;
   const partial = raw.cashNote != null || (raw.us?.cashUsd != null && raw.us.cashUsd > 0 && !fx);
   if (partial && !raw.cashNote) note = [note, "환율을 몰라 달러 예수금을 뺐습니다."].filter(Boolean).join(" ");
-  const total = raw.kr.total + usValue + usCashKrw;
+  const total = raw.kr.total + krFix + usValue + usCashKrw;
   const stock = positions.reduce((a, p) => a + p.value, 0);
   return { env: raw.env, cash: Math.max(0, Math.round(total - stock)), total: Math.round(total), positions, at: new Date(now).toISOString(), ...(note ? { note } : {}), ...(partial ? { partial } : {}), ...(raw.us?.cashUsd != null && fx ? { usd: { cash: raw.us.cashUsd, fx } } : {}) };
 }
@@ -232,11 +259,11 @@ export async function refreshHistory(user: string, opts: { e?: Env; load?: (q: D
     try { const r = await opts.kis![id](); if (r) raws.push([id, r]); }
     catch (err) { warnings.push(`${isTossId(id) ? "토스증권" : "한국투자증권"}${kisIds.length > 1 ? `(${id})` : ""} 잔고를 읽지 못했습니다: ${(err as Error).message}`); }
   }
-  const tickers = [...new Set([...accounts.flatMap((a) => a.positions.map((p) => p.ticker)), ...raws.flatMap(([, r]) => (r.us?.holdings ?? []).map((x) => x.code))])];
+  const tickers = [...new Set([...accounts.flatMap((a) => a.positions.map((p) => p.ticker)), ...raws.flatMap(([, r]) => [...r.kr.holdings, ...(r.us?.holdings ?? [])].map((x) => x.code))])];
   try {
     const fresh = await fetchPrices(tickers, e, opts.load, now);
     h.prices = { at: fresh.at, map: { ...(h.prices?.map ?? {}), ...fresh.map }, ...(fresh.fx ?? h.prices?.fx ? { fx: fresh.fx ?? h.prices?.fx } : {}) };
-    const miss = tickers.filter((t) => !fresh.map[t]);
+    const miss = [...new Set(accounts.flatMap((a) => a.positions.map((p) => p.ticker)))].filter((t) => !fresh.map[t]);
     if (miss.length) warnings.push(`시세를 못 받은 종목은 평균단가로 계산했습니다: ${miss.slice(0, 5).join(", ")}${miss.length > 5 ? " 외" : ""}`);
   } catch (err) {
     warnings.push(`시세를 받지 못해 ${h.prices ? "지난번 시세" : "평균단가"}로 계산했습니다: ${(err as Error).message}`);
