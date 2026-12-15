@@ -273,12 +273,13 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
   const flow = flowsAfter(perf.base, acctFlows);
   const limit = autoLimitFor(u.id, e);
   const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: limit.maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished,
-    flows: flowsOn(plan) ? acctFlows : undefined, cap: perf.env === "real" ? limit.realBudget : undefined });
+    flows: flowsOn(plan) ? acctFlows : undefined, cap: perf.env === "real" ? limit.realBudget : undefined,
+    extra: perf.base ? perf.base.total - plan.budget + (flowsOn(plan) ? 0 : flow) : undefined, sync: perf.sync });
   appendLog(r, u.id, e, acct);
   if (seen) { try { saveHistory(storeKisView(loadHistory(u.id, e), acct, seen), u.id, e); } catch { } }
   try { saveCurve(u.id, acct, r, e); } catch { }
   if (r.status === "ok" && r.equity != null) {
-    try { savePerf(addPoint(perf, { date: r.runDate, total: r.accountTotal, cash: r.accountCash, stock: r.accountStock, strategy: r.equity, flow }), u.id, e, acct); }
+    try { savePerf(addPoint(r.sync ? { ...perf, sync: r.sync } : perf, { date: r.runDate, total: r.accountTotal, cash: r.accountCash, stock: r.accountStock, strategy: r.equity, flow }), u.id, e, acct); }
     catch (err) { console.error(`[auto] ${u.id}/${acct} 성과 기록 실패: ${(err as Error).message}`); }
   }
   if (r.lossStop && plan.enabled) savePlan({ ...plan, enabled: false, updatedAt: new Date().toISOString() }, u.id, e, acct);

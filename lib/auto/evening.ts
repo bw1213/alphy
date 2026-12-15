@@ -72,6 +72,12 @@ export interface EveningReport {
   /** 휴장이 아니라 지난 계산 뒤로 새 시세가 없어 건너뜀 */
   noData?: boolean;
   flowAdj?: { net: number; base: number; capped?: boolean };
+  /** 목표 수량을 계산한 전략 기준 평가액 (마지막으로 실제 계좌에 맞춘 값 × 그 뒤 전략 수익률 ± 입출금) */
+  base?: number;
+  /** 이번 계산에서 전략 기준 평가액을 실제 계좌에 다시 맞췄으면 그 날짜·값 */
+  sync?: Sync;
+  /** 지금 쓰는 마지막 맞춤 */
+  syncedAt?: Sync;
   /** 운용 시작부터 이번 계산의 전략 평가액 흐름 (기록에는 안 남기고 대시보드 그래프용으로 따로 저장) */
   curve?: { start: string; pts: [string, number][] };
   /** 전략이 계산한 종목별 수치 (모멘텀 등, %) */
@@ -123,7 +129,13 @@ export interface EveningDeps {
   flows?: { date: string; amount: number }[];
   /** 실전 운용 금액 상한 */
   cap?: number;
+  /** 계좌에서 전략 몫이 아닌 돈 (운용 시작 때 계좌 평가액 − 운용 금액). 있으면 리밸런싱 날 전략 기준을 실제 계좌에 맞춤 */
+  extra?: number;
+  /** 마지막으로 실제 계좌에 맞춘 날짜·값 */
+  sync?: Sync;
 }
+
+export interface Sync { date: string; value: number }
 
 export interface Unfinished { ticker: string; side: "buy" | "sell"; qty: number; retry: number }
 
@@ -131,10 +143,10 @@ export interface Unfinished { ticker: string; side: "buy" | "sell"; qty: number;
 type Bars = DataResponse["data"];
 
 /** 입출금 날의 전략 평가액으로 몫을 늘리고 줄인 배수 (펀드 좌수처럼, 전략 수익률은 그대로) */
-export function flowMultiplier(equity: { date: string; equity: number }[], budget: number, startDate: string, flows: { date: string; amount: number }[]): number | null {
+export function flowMultiplier(equity: { date: string; equity: number }[], budget: number, startDate: string, flows: { date: string; amount: number }[], m0 = 1): number | null {
   const fs = flows.filter((f) => f.date > startDate && f.amount).sort((a, b) => a.date.localeCompare(b.date));
   if (!fs.length) return null;
-  let m = 1, i = 0, eq = budget;
+  let m = m0, i = 0, eq = budget;
   for (const f of fs) {
     while (i < equity.length && equity[i].date < f.date) eq = equity[i++].equity;
     if (eq > 0) m = Math.max(0, m + f.amount / eq);
@@ -158,6 +170,15 @@ export function padTrailing(data: Bars, maxDays = 7): Bars {
 
 /** 백테스트와 같은 리밸런싱 무시 폭: 목표와의 차이가 평가액의 이 비율보다 작으면 사고팔지 않음 (전부 팔기·새로 사기는 예외) */
 const BAND = 0.02;
+/** 실제 계좌에 맞출 때 전략 기준과 이 범위를 벗어나면 계좌를 잘못 읽었거나 입출금이 빠진 것으로 보고 맞추지 않음 */
+const SYNC_MIN = 0.7, SYNC_MAX = 1.4;
+
+/** 그 날짜(포함)까지 마지막 전략 평가액 */
+export function equityAt(equity: { date: string; equity: number }[], date: string): number | null {
+  let v: number | null = null;
+  for (const x of equity) { if (x.date > date) break; v = x.equity; }
+  return v;
+}
 const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 
 export async function runEvening(plan: AutoPlan, trigger: EveningReport["trigger"], deps: EveningDeps = {}): Promise<EveningReport> {
@@ -288,14 +309,36 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   const outside = man ? [...real!.entries()].filter(([t, q]) => q > 0 && !strategyTickers.has(t)) : [];
   const outsideValue = outside.reduce((a, [t, q]) => a + q * (pxOf(t) || 0), 0);
   let base = man && r.accountTotal != null ? Math.max(0, r.accountTotal - (man.others === "keep" ? outsideValue : 0)) : E;
-  const mult = !man && deps.flows?.length ? flowMultiplier(res.equity, plan.budget, plan.startDate, deps.flows) : null;
-  if (mult != null) {
-    base = E * mult;
-    const capped = !!deps.cap && deps.cap > 0 && base > deps.cap;
-    if (capped) base = deps.cap!;
-    const net = deps.flows!.filter((f) => f.date > plan.startDate).reduce((a, f) => a + f.amount, 0);
-    r.flowAdj = { net: Math.round(net), base: Math.round(base), ...(capped ? { capped } : {}) };
-    if (capped) r.warnings.push(`입출금을 더한 전략 기준 평가액이 실전 운용 금액 상한(${won(deps.cap!)})을 넘어 상한까지만 운용합니다.`);
+  if (!man) {
+    const prev = deps.sync && deps.sync.date >= plan.startDate ? deps.sync : null;
+    const eAt = prev ? equityAt(res.equity, prev.date) : null;
+    const s0 = prev && eAt && eAt > 0 ? prev.value / eAt : 1;
+    const from = s0 !== 1 ? prev!.date : plan.startDate;
+    if (s0 !== 1) r.syncedAt = prev!;
+    const mult = deps.flows?.length ? flowMultiplier(res.equity, plan.budget, from, deps.flows, s0) : null;
+    base = E * (mult ?? s0);
+    if (mult != null) {
+      const net = deps.flows!.filter((f) => f.date > from).reduce((a, f) => a + f.amount, 0);
+      r.flowAdj = { net: Math.round(net), base: Math.round(base) };
+    }
+    if (sig && !kept && real && r.accountTotal != null && deps.extra != null) {
+      const outsideAuto = [...real.entries()].filter(([t, q]) => q > 0 && !strategyTickers.has(t)).reduce((a, [t, q]) => a + q * (pxOf(t) || 0), 0);
+      const actual = Math.min(r.accountTotal - deps.extra, r.accountTotal - outsideAuto);
+      const ratio = base > 0 ? actual / base : 0;
+      if (ratio >= SYNC_MIN && ratio <= SYNC_MAX) {
+        base = actual;
+        r.sync = { date: r.runDate, value: Math.round(actual) };
+        r.syncedAt = r.sync;
+        if (r.flowAdj) r.flowAdj = { ...r.flowAdj, base: Math.round(base) };
+      } else r.warnings.push(`실제 계좌의 전략 몫(${won(actual)})이 전략 기준 평가액(${won(base)})과 너무 달라 이번 리밸런싱에서 맞추지 않았습니다. 빠진 입출금이 있는지 확인하세요.`);
+    }
+    const lim = deps.cap && deps.cap > 0 ? Math.max(deps.cap, E) : Infinity;
+    if (base > lim) {
+      base = lim;
+      if (r.flowAdj) r.flowAdj = { ...r.flowAdj, base: Math.round(base), capped: true };
+      r.warnings.push(`입출금·계좌 맞춤을 더한 전략 기준 평가액이 실전 운용 금액 상한(${won(deps.cap!)})을 넘어 상한까지만 운용합니다.`);
+    }
+    r.base = Math.round(base);
   }
   if (sig && !man) {
     // 자동 매매: 매일 전략상 목표 보유(전략 계산 평가액 × 비중 ÷ 종가)와 실제 계좌 수량의 차이를 주문
@@ -396,8 +439,10 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
 
   if (real) {
     const all = new Set([...btQty.keys(), ...(plan.tickers.length ? plan.tickers : [])]);
-    const diffs = [...all].filter((t) => (real!.get(t) ?? 0) !== (btQty.get(t) ?? 0))
-      .map((t) => `${name(t)} 계좌 ${real!.get(t) ?? 0}주 / 전략 ${btQty.get(t) ?? 0}주`);
+    const k = !man && E > 0 ? base / E : 1;
+    const want = (t: string) => Math.floor((btQty.get(t) ?? 0) * k);
+    const diffs = [...all].filter((t) => (real!.get(t) ?? 0) !== want(t))
+      .map((t) => `${name(t)} 계좌 ${real!.get(t) ?? 0}주 / 전략 ${want(t)}주`);
     if (diffs.length) r.warnings.push(`${r.account === "manual" ? "계좌에 기록한 수량과 전략의 보유 수량이 다릅니다 (아직 안내대로 사고팔기 전이거나 체결 가격 차이면 정상)" : "실제 계좌와 전략의 보유 수량이 다릅니다 (아직 자동 주문 전이라 정상일 수 있음)"}: ${diffs.slice(0, 5).join(", ")}${diffs.length > 5 ? " 외" : ""}`);
   }
   if (r.fx && r.fx > 0 && (r.market === "US" || mixed)) for (const l of r.sellLevels) if (!mixed || marketOf(l.ticker) === "US") l.usd = Math.round((l.price / r.fx) * 100) / 100;

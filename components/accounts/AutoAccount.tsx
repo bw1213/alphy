@@ -90,7 +90,7 @@ function AccountCard({ v, busy, onRefresh }: { v: KisView | null; busy: boolean;
   return (
     <div className="card">
       <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>지금 계좌{v ? ` (${v.env === "real" ? "실전" : "모의투자"})` : ""}
-        <Info>증권사 잔고를 그대로 보여 줍니다 (국내·미국 주식, 원화·달러 예수금을 원화로). 저녁 계산 결과의 &quot;전략 계산 평가액&quot;은 운용 금액에서 출발해 전략대로 했다면 얼마인지 계산한 값이라 이 숫자와 다릅니다.</Info>
+        <Info>증권사 잔고를 그대로 보여 줍니다 (국내·미국 주식, 원화·달러 예수금을 원화로). 저녁 계산 결과의 &quot;전략 기준 평가액&quot;은 리밸런싱 날마다 이 계좌에 다시 맞추고 그 사이엔 전략대로 움직인 값이라, 리밸런싱 사이에는 이 숫자와 조금 다를 수 있습니다.</Info>
         <span style={{ marginLeft: "auto" }}><button disabled={busy} onClick={onRefresh}>{busy ? "읽는 중…" : "계좌 새로 읽기"}</button></span>
       </h2>
       {!v ? <p className="help">아직 계좌를 읽지 않았습니다. &quot;계좌 새로 읽기&quot;를 누르세요.</p> : (
@@ -247,7 +247,7 @@ function Report({ r }: { r: EveningReport }) {
     <div style={{ display: "grid", gap: 10 }}>
       <div className="kpis">
         {r.accountTotal != null && <div className="kpi"><div className="k">계좌 평가액 (계산 때)</div><div className="v">{won(r.accountTotal)}</div><div className="s">예수금 {won(r.accountCash ?? 0)} · 주식 {won(r.accountStock ?? 0)}</div></div>}
-        <div className="kpi"><div className="k">전략 계산 평가액 (가상)</div><div className="v">{won(r.flowAdj?.base ?? r.equity ?? 0)}</div><div className="s">{r.flowAdj ? `운용 금액에서 출발한 백테스트 ${won(r.equity ?? 0)} + 입출금 ${r.flowAdj.net >= 0 ? "+" : "-"}${won(Math.abs(r.flowAdj.net))} 반영` : "운용 금액에서 출발한 백테스트"} · 시세 {r.dataDate}</div></div>
+        <div className="kpi"><div className="k">전략 기준 평가액 <Info>목표 수량을 계산하는 기준입니다. 리밸런싱하는 날마다 실제 계좌의 전략 몫(계좌 평가액에서 운용 전부터 있던 돈과 전략 밖 종목을 뺀 값)으로 다시 맞추고, 그 사이에는 전략 수익률과 입출금만큼 움직입니다. 그래서 체결가·수수료·건너뛴 주문으로 생긴 차이가 다음 리밸런싱 뒤로 넘어가지 않습니다.</Info></div><div className="v">{won(r.base ?? r.flowAdj?.base ?? r.equity ?? 0)}</div><div className="s">{r.sync ? "오늘 실제 계좌에 맞춤" : r.syncedAt ? `${r.syncedAt.date} 계좌에 맞춘 뒤 전략대로` : "운용 금액에서 출발"}{r.flowAdj && r.flowAdj.net ? ` · 입출금 ${r.flowAdj.net >= 0 ? "+" : "-"}${won(Math.abs(r.flowAdj.net))}` : ""} · 시세 {r.dataDate}</div></div>
         <div className="kpi"><div className="k">{(r.markets?.length ?? 0) > 1 ? "다음 주문" : "내일 주문"}</div><div className="v">{r.orders.length}건</div><div className="s">{r.kept ? "목표 보유와 같음 (보유 유지)" : "목표 보유에 맞추려고 사고팔 종목"}</div></div>
       </div>
       {r.orders.length > 0 && (
@@ -265,7 +265,7 @@ function Report({ r }: { r: EveningReport }) {
       {r.targets && r.targets.length > 0 && (
         <>
           <b style={{ fontSize: 13 }}>전략상 목표 보유</b>
-          <Info>목표 수량 = 전략 계산 평가액 × 전략 비중 ÷ 오늘 종가. 매일 실제 보유와 비교해 차이가 평가액의 2% 이상이면 차이만큼 사고팝니다(전부 팔기·새로 사기는 작아도 함). 백테스트와 같은 기준입니다. 전략에 없는 종목은 건드리지 않습니다.</Info>
+          <Info>목표 수량 = 전략 기준 평가액 × 전략 비중 ÷ 오늘 종가. 매일 실제 보유와 비교해 차이가 평가액의 2% 이상이면 차이만큼 사고팝니다(전부 팔기·새로 사기는 작아도 함). 백테스트와 같은 기준입니다. 전략에 없는 종목은 건드리지 않습니다.</Info>
           <div className="tablewrap"><table>
             <thead><tr><th>종목</th><th>지금</th><th>목표</th><th>차이</th><th>목표 비중</th><th>오늘 종가</th></tr></thead>
             <tbody>{r.targets.map((t) => {

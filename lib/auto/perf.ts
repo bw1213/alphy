@@ -32,6 +32,8 @@ export interface PerfFile {
   budget: number;
   /** 기준: 운용을 시작한 날 저녁의 계좌 총평가액 */
   base?: { date: string; total: number };
+  /** 리밸런싱 날 전략 기준 평가액을 실제 계좌에 맞춘 마지막 날짜·값 */
+  sync?: { date: string; value: number };
   points: PerfPoint[];
 }
 

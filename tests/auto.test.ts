@@ -349,6 +349,26 @@ describe("저녁 계산: 계좌 입출금 반영", () => {
     expect(r.targets![0].targetQty).toBeLessThanOrEqual(Math.floor(1_500_000 / 40_000));
   });
 
+  it("리밸런싱 날 전략 기준을 실제 계좌 몫에 맞추고, 그 뒤엔 맞춘 값에서 전략대로", async () => {
+    const acct = (qty: number, cash: number) => async () => ({ ...(await held(qty)()), total: qty * 40_000 + cash + 2_000_000, cash: cash + 2_000_000, stock: qty * 40_000 });
+    const due: AutoPlan = { ...plan, strategy: { ...monthly, rebalance: "D" } };
+    const runDue = (deps: object) => runEvening(due, "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner", ...deps });
+    const first = await runDue({ holdings: acct(23, 30_000), extra: 2_000_000 });
+    expect(first.sync).toEqual({ date: today, value: 23 * 40_000 + 30_000 });
+    expect(first.base).toBe(950_000);
+    expect(first.targets![0].targetQty).toBe(23);
+    expect(first.orders).toHaveLength(0);
+    const later = await run({ holdings: acct(23, 30_000), extra: 2_000_000, sync: { date: "2026-11-17", value: 950_000 } });
+    expect(later.sync).toBeUndefined();
+    expect(later.syncedAt).toEqual({ date: "2026-11-17", value: 950_000 });
+    expect(later.base).toBe(950_000);
+    const far = await runDue({ holdings: acct(23, 30_000), extra: 0 });
+    expect(far.sync).toBeUndefined();
+    expect(far.warnings.join(" ")).toMatch(/너무 달라/);
+    const none = await runDue({ holdings: acct(23, 30_000) });
+    expect(none.sync).toBeUndefined();
+  });
+
   it("운용 저장: 입출금 반영은 기본 켜짐, 끌 수 있음", () => {
     expect(cleanPlan({ strategy: "saved:월 전부", budget: 1_000_000 }, "owner", today, [monthly]).flows).toBe(true);
     expect(cleanPlan({ strategy: "saved:월 전부", budget: 1_000_000, flows: false }, "owner", today, [monthly]).flows).toBe(false);
