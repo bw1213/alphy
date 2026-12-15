@@ -9,23 +9,22 @@ import Login, { fetchAuth, type AuthState } from "@/components/Login";
 import { fetchJob } from "@/lib/client/fetchData";
 import type { AutoOrder } from "@/lib/auto/evening";
 import type { ManualPosition, ManualTrade } from "@/lib/manual/store";
-import type { KisView, PriceBook, Snapshot, StrategyCurve } from "@/lib/manual/value";
+import type { KisView, PriceBook, Snapshot } from "@/lib/manual/value";
 import type { Fill } from "@/lib/accounts/fills";
-import { accountReturns, annualized, combinedReturns, indexMoney, indexReturns, maxDrawdown, moneySummary, since, strategyLine, type Flow, type ReturnPoint } from "@/lib/manual/returns";
+import { accountReturns, annualized, combinedReturns, indexMoney, indexReturns, maxDrawdown, moneySummary, since, type Flow, type ReturnPoint } from "@/lib/manual/returns";
 import type { IndexBars } from "@/lib/engine/metrics";
 import { withCode } from "@/lib/strategies/universe";
 import Info from "@/components/Info";
 import AppNav from "@/components/AppNav";
 import FlowEditor from "@/components/accounts/FlowEditor";
 
-interface Last { runDate: string; orders: AutoOrder[]; equity: number | null; label: string }
+interface Last { runDate: string; orders: AutoOrder[]; label: string }
 interface DashState {
   today: string;
   prices: PriceBook | null;
   points: Record<string, Snapshot[]>;
   flows: Record<string, Flow[]>;
   retFlows?: Record<string, Flow[]>;
-  curves?: Record<string, StrategyCurve>;
   kis: { view: KisView | null; plan: { label: string; budget: number; enabled: boolean; market: "KR" | "US" } | null; last: Last | null } | null;
   kisId: string;
   kisMore?: { id: string; name: string; broker?: string; view: KisView | null; plan: { label: string; budget: number; enabled: boolean; market: "KR" | "US" } | null; last: Last | null }[];
@@ -221,17 +220,6 @@ export default function DashboardPage() {
   const rets = useMemo(() => {
     const m: Record<string, ReturnPoint[]> = {};
     if (st) for (const a of all) m[a.id] = accountReturns(st.points[a.id] ?? [], (st.retFlows ?? st.flows)?.[a.id] ?? []);
-    return m;
-  }, [st, all]);
-  const vsStrategy = useMemo(() => {
-    const m: Record<string, { date: string; account: number; strategy: number | null }[]> = {};
-    if (st) for (const a of all) {
-      const c = st.curves?.[a.id];
-      if (!c) continue;
-      const ps = [...(st.points[a.id] ?? [])].sort((x, y) => x.date.localeCompare(y.date));
-      const line = strategyLine(ps, (st.retFlows ?? st.flows)?.[a.id] ?? [], c);
-      m[a.id] = ps.map((p, i) => ({ date: p.date, account: p.total, strategy: line[i] })).filter((p) => p.strategy != null);
-    }
     return m;
   }, [st, all]);
   const combined = useMemo(() => (st ? combinedReturns(accts.map((a) => ({ points: st.points[a.id] ?? [], flows: (st.retFlows ?? st.flows)?.[a.id] ?? [] }))) : []), [st, accts]);
@@ -506,34 +494,6 @@ export default function DashboardPage() {
                 )}
                 
               </div>
-            </div>
-
-            <div className="card">
-              <h2>계좌별 전략 대비</h2>
-              <p className="help" style={{ marginTop: 0 }}>실선 계좌 · 점선 같은 입출금으로 전략을 그대로 따랐다면</p>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 16, marginTop: 8 }}>
-                {accts.filter((a) => (vsStrategy[a.id] ?? []).some((p) => p.strategy != null)).map((a) => {
-                  const pts = vsStrategy[a.id];
-                  return (
-                    <div key={a.id}>
-                      <b style={{ fontSize: 13 }}>{a.name}</b> <span className="help">{a.plan}</span>
-                      <div style={{ height: 150 }}>
-                        <ResponsiveContainer>
-                          <LineChart data={pts} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
-                            <CartesianGrid stroke={c.grid} vertical={false} />
-                            <XAxis dataKey="date" {...axis} minTickGap={40} tickFormatter={(d: string) => d.slice(5)} />
-                            <YAxis {...axis} width={52} domain={["auto", "auto"]} tickFormatter={short} />
-                            <Tooltip content={<Tip />} />
-                            <Line dataKey="strategy" name="전략대로" stroke={c.s[a.slot]} strokeDasharray="4 3" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
-                            <Line dataKey="account" name="계좌" stroke={c.s[a.slot]} strokeWidth={2} dot={pts.length < 3 ? { r: 4 } : false} isAnimationActive={false} />
-                          </LineChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-              {!accts.some((a) => (vsStrategy[a.id] ?? []).some((p) => p.strategy != null)) && <p className="help">기록이 쌓이면 그려집니다.</p>}
             </div>
 
             <div className="card">

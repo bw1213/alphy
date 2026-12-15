@@ -1,5 +1,5 @@
 /**
- * 매일 성과 기록 (서버 전용): 저녁 계산 때 실제 계좌 평가액과 전략(백테스트) 평가액을 나란히 남긴다.
+ * 매일 성과 기록 (서버 전용): 저녁 계산 때 실제 계좌 평가액을 남긴다.
  *
  * 계좌에는 운용 금액 말고 다른 돈도 있을 수 있어, "운용을 시작한 날의 계좌 총평가액"을 기준(base)으로 잡고
  * 그 뒤 늘거나 준 금액에서 입금·출금(전체 계좌 화면의 입출금 기록)을 뺀 것을 자동 매매의 손익으로 본다.
@@ -21,8 +21,6 @@ export interface PerfPoint {
   stock?: number;
   /** 자동 매매 손익 = 총평가액 − 기준 */
   pnl?: number;
-  /** 전략(백테스트) 평가액. 운용 금액에서 출발 */
-  strategy: number;
 }
 
 export interface PerfFile {
@@ -32,8 +30,6 @@ export interface PerfFile {
   budget: number;
   /** 기준: 운용을 시작한 날 저녁의 계좌 총평가액 */
   base?: { date: string; total: number };
-  /** 리밸런싱 날 전략 기준 평가액을 실제 계좌에 맞춘 마지막 날짜·값 */
-  sync?: { date: string; value: number };
   points: PerfPoint[];
 }
 
@@ -60,10 +56,10 @@ export function flowsAfter(base: PerfFile["base"], flows: { date: string; amount
 }
 
 /** 그날 기록을 더함 (같은 날이면 바꿈). 기준이 없으면 오늘 계좌 평가액을 기준으로. flow = 기준 뒤 입출금 합 */
-export function addPoint(f: PerfFile, p: { date: string; total?: number; cash?: number; stock?: number; strategy: number; flow?: number }): PerfFile {
-  const base = f.base ?? (p.total != null ? { date: p.date, total: p.total } : undefined);
-  const pt: PerfPoint = { date: p.date, strategy: Math.round(p.strategy),
-    ...(p.total != null ? { total: Math.round(p.total), cash: Math.round(p.cash ?? 0), stock: Math.round(p.stock ?? 0), ...(base ? { pnl: Math.round(p.total - base.total - (f.base ? p.flow ?? 0 : 0)) } : {}) } : {}) };
+export function addPoint(f: PerfFile, p: { date: string; total?: number; cash?: number; stock?: number; flow?: number }): PerfFile {
+  if (p.total == null) return f;
+  const base = f.base ?? { date: p.date, total: p.total };
+  const pt: PerfPoint = { date: p.date, total: Math.round(p.total), cash: Math.round(p.cash ?? 0), stock: Math.round(p.stock ?? 0), pnl: Math.round(p.total - base.total - (f.base ? p.flow ?? 0 : 0)) };
   const points = [...f.points.filter((x) => x.date !== p.date), pt].sort((a, b) => a.date.localeCompare(b.date)).slice(-MAX_POINTS);
   return { ...f, base, points };
 }
@@ -93,28 +89,11 @@ export function resetBase(f: PerfFile, totalNow: number, date: string): PerfFile
 
 export interface PerfSummary {
   days: number;
-  /** 계좌 손익(원·%) / 전략 손익(원·%) / 차이(%p) */
   pnl?: number; pnlPct?: number;
-  strategyPnl: number; strategyPct: number;
-  gap?: number;
 }
 export function summarize(f: PerfFile | null): PerfSummary | null {
-  const last = f?.points.at(-1);
-  if (!f || !last) return null;
+  if (!f?.points.length) return null;
   const b = f.budget || 1;
-  const strategyPnl = last.strategy - f.budget;
   const acct = [...f.points].reverse().find((x) => x.pnl != null);
-  return { days: f.points.length, strategyPnl, strategyPct: (strategyPnl / b) * 100,
-    ...(acct ? { pnl: acct.pnl!, pnlPct: (acct.pnl! / b) * 100, gap: ((acct.pnl! - (acct.strategy - f.budget)) / b) * 100 } : {}) };
-}
-
-/** 기록의 전략 평가액을 마지막 저녁 계산 한 번의 흐름으로 바꿈 (설정이 바뀐 날 전략선이 튀지 않게) */
-export function withCurve(f: PerfFile, curve: { start: string; pts: [string, number][] } | undefined): PerfFile {
-  if (!curve?.pts.length) return f;
-  const at = (d: string) => {
-    let v: number | null = d >= curve.start ? curve.pts[0][1] : null;
-    for (const [date, eq] of curve.pts) { if (date > d) break; v = eq; }
-    return v;
-  };
-  return { ...f, points: f.points.map((p) => { const v = at(p.date); return v == null ? p : { ...p, strategy: v }; }) };
+  return { days: f.points.length, ...(acct ? { pnl: acct.pnl!, pnlPct: (acct.pnl! / b) * 100 } : {}) };
 }

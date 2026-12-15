@@ -56,8 +56,7 @@ function PerfChart({ points, budget }: { points: PerfPoint[]; budget: number }) 
   if (points.length < 2) return null;
   const W = 640, H = 180, L = 44, R = 8, T = 8, B = 20;
   const a = points.map((p) => (p.pnl == null ? null : (p.pnl / budget) * 100));
-  const s = points.map((p) => ((p.strategy - budget) / budget) * 100);
-  const all = [...s, ...a.filter((x): x is number => x != null), 0];
+  const all = [...a.filter((x): x is number => x != null), 0];
   let lo = Math.min(...all), hi = Math.max(...all);
   if (hi - lo < 1) { hi += 0.5; lo -= 0.5; }
   const x = (i: number) => L + (i / (points.length - 1)) * (W - L - R);
@@ -65,20 +64,15 @@ function PerfChart({ points, budget }: { points: PerfPoint[]; budget: number }) 
   const line = (vals: (number | null)[]) => vals.map((v, i) => (v == null ? "" : `${i === 0 || vals[i - 1] == null ? "M" : "L"}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join(" ");
   return (
     <div>
-      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto" }} role="img" aria-label="계좌 손익과 전략 손익 추이">
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto" }} role="img" aria-label="계좌 손익 추이">
         {[lo, 0, hi].map((v, i) => (
           <g key={i}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="var(--grid, #ddd)" strokeDasharray={v === 0 ? "" : "3 3"} />
             <text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill="currentColor" opacity="0.6">{v.toFixed(1)}%</text></g>
         ))}
         <text x={L} y={H - 4} fontSize="11" fill="currentColor" opacity="0.6">{points[0].date}</text>
         <text x={W - R} y={H - 4} textAnchor="end" fontSize="11" fill="currentColor" opacity="0.6">{points.at(-1)!.date}</text>
-        <path d={line(s)} fill="none" stroke="var(--series-2, #d95926)" strokeWidth="2" />
         <path d={line(a)} fill="none" stroke="var(--series-1, #2a78d6)" strokeWidth="2" />
       </svg>
-      <div className="help" style={{ display: "flex", gap: 14 }}>
-        <span><span style={{ display: "inline-block", width: 14, height: 2, background: "var(--series-1, #2a78d6)", verticalAlign: "middle", marginRight: 4 }} />실제 계좌</span>
-        <span><span style={{ display: "inline-block", width: 14, height: 2, background: "var(--series-2, #d95926)", verticalAlign: "middle", marginRight: 4 }} />전략 계산(백테스트)</span>
-      </div>
     </div>
   );
 }
@@ -90,7 +84,7 @@ function AccountCard({ v, busy, onRefresh }: { v: KisView | null; busy: boolean;
   return (
     <div className="card">
       <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>지금 계좌{v ? ` (${v.env === "real" ? "실전" : "모의투자"})` : ""}
-        <Info>증권사 잔고를 그대로 보여 줍니다 (국내·미국 주식, 원화·달러 예수금을 원화로). 저녁 계산 결과의 &quot;전략 기준 평가액&quot;은 리밸런싱 날마다 이 계좌에 다시 맞추고 그 사이엔 전략대로 움직인 값이라, 리밸런싱 사이에는 이 숫자와 조금 다를 수 있습니다.</Info>
+        <Info>증권사 잔고를 그대로 보여 줍니다 (국내·미국 주식, 원화·달러 예수금을 원화로).</Info>
         <span style={{ marginLeft: "auto" }}><button disabled={busy} onClick={onRefresh}>{busy ? "읽는 중…" : "계좌 새로 읽기"}</button></span>
       </h2>
       {!v ? <p className="help">아직 계좌를 읽지 않았습니다. &quot;계좌 새로 읽기&quot;를 누르세요.</p> : (
@@ -247,7 +241,7 @@ function Report({ r }: { r: EveningReport }) {
     <div style={{ display: "grid", gap: 10 }}>
       <div className="kpis">
         {r.accountTotal != null && <div className="kpi"><div className="k">계좌 평가액 (계산 때)</div><div className="v">{won(r.accountTotal)}</div><div className="s">예수금 {won(r.accountCash ?? 0)} · 주식 {won(r.accountStock ?? 0)}</div></div>}
-        <div className="kpi"><div className="k">전략 기준 평가액 <Info>목표 수량을 계산하는 기준입니다. 리밸런싱하는 날마다 실제 계좌의 전략 몫(계좌 평가액에서 운용 전부터 있던 돈과 전략 밖 종목을 뺀 값)으로 다시 맞추고, 그 사이에는 전략 수익률과 입출금만큼 움직입니다. 그래서 체결가·수수료·건너뛴 주문으로 생긴 차이가 다음 리밸런싱 뒤로 넘어가지 않습니다.</Info></div><div className="v">{won(r.base ?? r.flowAdj?.base ?? r.equity ?? 0)}</div><div className="s">{r.sync ? "오늘 실제 계좌에 맞춤" : r.syncedAt ? `${r.syncedAt.date} 계좌에 맞춘 뒤 전략대로` : "운용 금액에서 출발"}{r.flowAdj && r.flowAdj.net ? ` · 입출금 ${r.flowAdj.net >= 0 ? "+" : "-"}${won(Math.abs(r.flowAdj.net))}` : ""} · 시세 {r.dataDate}</div></div>
+        {r.base != null && <div className="kpi"><div className="k">전략에 쓰는 금액 <Info>리밸런싱하는 날 실제 계좌 평가액에서 운용 전부터 있던 돈과 전략 밖 종목을 뺀 금액입니다. 이 금액 × 전략 비중 ÷ 종가로 목표 수량을 정합니다.</Info></div><div className="v">{won(r.base)}</div><div className="s">시세 {r.dataDate}</div></div>}
         <div className="kpi"><div className="k">{(r.markets?.length ?? 0) > 1 ? "다음 주문" : "내일 주문"}</div><div className="v">{r.orders.length}건</div><div className="s">{r.kept ? "목표 보유와 같음 (보유 유지)" : "목표 보유에 맞추려고 사고팔 종목"}</div></div>
       </div>
       {r.orders.length > 0 && (
@@ -265,7 +259,7 @@ function Report({ r }: { r: EveningReport }) {
       {r.targets && r.targets.length > 0 && (
         <>
           <b style={{ fontSize: 13 }}>전략상 목표 보유</b>
-          <Info>목표 수량 = 전략 기준 평가액 × 전략 비중 ÷ 오늘 종가. 매일 실제 보유와 비교해 차이가 평가액의 2% 이상이면 차이만큼 사고팝니다(전부 팔기·새로 사기는 작아도 함). 백테스트와 같은 기준입니다. 전략에 없는 종목은 건드리지 않습니다.</Info>
+          <Info>리밸런싱하는 날에만 목표 수량 = 전략에 쓰는 금액 × 전략 비중 ÷ 오늘 종가로 정하고, 실제 보유와 차이가 그 금액의 2% 이상이면 차이만큼 사고팝니다(전부 팔기·새로 사기는 작아도 함). 그 사이 날에는 못 한 주문만 다시 냅니다. 전략에 없는 종목은 건드리지 않습니다.</Info>
           <div className="tablewrap"><table>
             <thead><tr><th>종목</th><th>지금</th><th>목표</th><th>차이</th><th>목표 비중</th><th>오늘 종가</th></tr></thead>
             <tbody>{r.targets.map((t) => {
@@ -297,7 +291,7 @@ function Report({ r }: { r: EveningReport }) {
           </table></div>
         </>
       )}
-      <p className="help">보유 수량 기준: {r.holdingsFrom === "account" ? `실제 계좌 (${r.account === "real" ? "실전" : "모의투자"})` : "전략상 보유 (계좌를 읽지 못함)"}</p>
+      <p className="help">보유 수량 기준: {r.holdingsFrom === "account" ? `실제 계좌 (${r.account === "real" ? "실전" : "모의투자"})` : "계좌를 읽지 못함"}</p>
       <Notes r={r} />
     </div>
   );
@@ -395,7 +389,7 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
             </label>
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 4 }}>
               <input type="checkbox" style={{ width: "auto", flex: "none" }} checked={form.flows} onChange={(e) => setForm({ ...form, flows: e.target.checked })} /> 입출금을 전략에 반영
-              <Info>운용 시작일 뒤 이 계좌에 기록된 입금·출금(누적 수익률 카드의 입출금)만큼 전략 평가액을 늘리고 줄여 목표 수량을 계산합니다. 입금하면 다음 계산에서 전략 비중대로 사고, 출금하면 그만큼 팝니다. 끄면 운용 금액에서 출발한 전략 평가액만 씁니다.</Info>
+              <Info>운용 시작일 뒤 이 계좌에 기록된 입금·출금(누적 수익률 카드의 입출금)을 전략에 쓰는 금액에 넣습니다. 입금하면 다음 리밸런싱 날 전략 비중대로 사고, 출금하면 그만큼 팝니다. 끄면 입출금은 전략 밖 돈으로 봅니다.</Info>
             </label>
             <div className="btns" style={{ marginTop: 12 }}>
               <button className="primary" disabled={!!busy || !form.strategy} onClick={() => act("save", () => post("/api/auto", { acct, action: "save", ...form, budget: Number(form.budget) }), "저장했습니다. 보관함에서 전략을 고쳐도 여기서 다시 저장해야 운용에 반영됩니다.")}>{busy === "save" ? "저장 중…" : "저장"}</button>
@@ -530,7 +524,7 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
             ))}
           </div>
           <div className="card">
-            <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>성과: 실제 계좌와 전략 비교
+            <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>성과: 실제 계좌 손익
               <Info>입금·출금은 <a href="/dashboard">전체 계좌</a> 화면 아래 &quot;입금·출금 기록&quot;에 넣으면 계좌 손익과 손실 한도 계산에서 저절로 빠집니다. 손익이 말이 안 되면 &quot;손익 처음부터&quot;(지금을 0으로)를 누르세요.</Info>
               {st?.perf?.base && <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
                 <button disabled={!!busy} title="계좌 손익이 말이 안 되는 숫자일 때: 지금 평가액을 손익 0으로" onClick={() => { if (confirm("지금 계좌 평가액을 새 기준(손익 0)으로 잡고 예전 계좌 손익 기록을 지울까요?")) act("reset", () => post("/api/auto", { acct, action: "rebase", reset: true }), "지금 계좌 평가액을 손익 0으로 다시 잡았습니다."); }}>손익 처음부터</button>
@@ -540,16 +534,15 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
               <div style={{ display: "grid", gap: 10 }}>
                 <div className="kpis">
                   <div className="kpi"><div className="k">실제 계좌 손익</div><div className="v">{st.perf.summary.pnl != null ? signed(st.perf.summary.pnl) : "기록 없음"}</div><div className="s">{st.perf.summary.pnlPct != null ? `운용 금액 대비 ${pct(st.perf.summary.pnlPct)}` : "계좌를 읽지 못했습니다"}</div></div>
-                  <div className="kpi"><div className="k">전략 계산 손익</div><div className="v">{signed(st.perf.summary.strategyPnl)}</div><div className="s">운용 금액 대비 {pct(st.perf.summary.strategyPct)}</div></div>
-                  <div className="kpi"><div className="k">차이 (계좌 − 전략)</div><div className="v">{st.perf.summary.gap != null ? `${st.perf.summary.gap >= 0 ? "+" : ""}${st.perf.summary.gap.toFixed(2)}%p` : "-"}</div><div className="s">{st.perf.summary.days}일 기록 · {st.perf.env === "real" ? "실전" : "모의투자"}</div></div>
+                  <div className="kpi"><div className="k">기록</div><div className="v">{st.perf.summary.days}일</div><div className="s">{st.perf.env === "real" ? "실전" : "모의투자"}</div></div>
                 </div>
                 <PerfChart points={st.perf.points} budget={st.perf.budget} />
                 <details>
                   <summary style={{ cursor: "pointer", fontSize: 13 }}>날짜별 기록</summary>
                   <div className="tablewrap" style={{ marginTop: 6 }}><table>
-                    <thead><tr><th>날짜</th><th>계좌 총평가액</th><th>계좌 손익</th><th>전략 평가액</th><th>전략 손익</th></tr></thead>
+                    <thead><tr><th>날짜</th><th>계좌 총평가액</th><th>계좌 손익</th></tr></thead>
                     <tbody>{st.perf.points.slice(-20).reverse().map((p) => (
-                      <tr key={p.date}><td>{p.date}</td><td>{p.total != null ? won(p.total) : "못 읽음"}</td><td>{p.pnl != null ? signed(p.pnl) : ""}</td><td>{won(p.strategy)}</td><td>{signed(p.strategy - st.perf!.budget)}</td></tr>
+                      <tr key={p.date}><td>{p.date}</td><td>{p.total != null ? won(p.total) : "못 읽음"}</td><td>{p.pnl != null ? signed(p.pnl) : ""}</td></tr>
                     ))}</tbody>
                   </table></div>
                 </details>

@@ -33,7 +33,7 @@ export function manualReport(e: Env = process.env, logs = 3) {
         } : null,
         evenings: (log[a.id] ?? []).slice(0, logs).map((r) => ({
           runDate: r.runDate, ranAt: r.ranAt, trigger: r.trigger, status: r.status, label: r.label, dataDate: r.dataDate ?? null,
-          equity: r.equity ?? null, cash: r.cash ?? null, kept: r.kept ?? false, accountTotal: r.accountTotal ?? null,
+          base: r.base ?? null, kept: r.kept ?? false, accountTotal: r.accountTotal ?? null,
           targets: r.targets ?? [], orders: r.orders.map((o) => ({ side: o.side, ticker: o.ticker, qty: o.qty, cur: o.curQty, target: o.targetQty })),
           warnings: r.warnings, error: r.error ?? null,
         })),

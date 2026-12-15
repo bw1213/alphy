@@ -18,7 +18,7 @@ import { loadLog } from "./store";
 import { intradayCheck, intradayStart, loadIntradayDay, saveIntradayDay } from "./intraday";
 import { formatManual, manualEveningFor } from "../manual/evening";
 import { loadAccounts } from "../manual/store";
-import { KIS_ID, kisViewOf, loadHistory, refreshHistory, saveCurve, saveHistory, storeKisView, type KisRaw, type KisView } from "../manual/value";
+import { KIS_ID, kisViewOf, loadHistory, refreshHistory, saveHistory, storeKisView, type KisRaw, type KisView } from "../manual/value";
 import { hasKisAccount, kisReader } from "../manual/kis";
 import { clockOf, isMixed, krSession, planMarket, planMarkets, US_SESSION, type Market, type Session } from "./session";
 import { sessionOn } from "./calendar";
@@ -273,13 +273,12 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
   const flow = flowsAfter(perf.base, acctFlows);
   const limit = autoLimitFor(u.id, e);
   const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: limit.maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished,
-    flows: flowsOn(plan) ? acctFlows : undefined, cap: perf.env === "real" ? limit.realBudget : undefined,
-    extra: perf.base ? perf.base.total - plan.budget + (flowsOn(plan) ? 0 : flow) : undefined, sync: perf.sync });
+    cap: perf.env === "real" ? limit.realBudget : undefined,
+    extra: perf.base ? perf.base.total - plan.budget + (flowsOn(plan) ? 0 : flow) : undefined });
   appendLog(r, u.id, e, acct);
   if (seen) { try { saveHistory(storeKisView(loadHistory(u.id, e), acct, seen), u.id, e); } catch { } }
-  try { saveCurve(u.id, acct, r, e); } catch { }
-  if (r.status === "ok" && r.equity != null) {
-    try { savePerf(addPoint(r.sync ? { ...perf, sync: r.sync } : perf, { date: r.runDate, total: r.accountTotal, cash: r.accountCash, stock: r.accountStock, strategy: r.equity, flow }), u.id, e, acct); }
+  if (r.status === "ok" && r.accountTotal != null) {
+    try { savePerf(addPoint(perf, { date: r.runDate, total: r.accountTotal, cash: r.accountCash, stock: r.accountStock, flow }), u.id, e, acct); }
     catch (err) { console.error(`[auto] ${u.id}/${acct} 성과 기록 실패: ${(err as Error).message}`); }
   }
   if (r.lossStop && plan.enabled) savePlan({ ...plan, enabled: false, updatedAt: new Date().toISOString() }, u.id, e, acct);
@@ -302,7 +301,6 @@ export async function tick(now = Date.now(), e: Env = process.env): Promise<void
     for (const u of listUsers(e)) {
       if (u.disabled) continue;
       const user = getUser(u.id, e) ?? u;
-      const strategy: Record<string, number | undefined> = {};
       const parts: string[] = [];
       for (const a of planAccounts(user, e)) {
         try {
@@ -310,11 +308,7 @@ export async function tick(now = Date.now(), e: Env = process.env): Promise<void
           if (r && r.status !== "holiday") parts.push(`${tagFor(user, a, e)}${formatReport(r)}`);
           if (r) {
             if (r.status === "error") fail++; else ok++;
-            if (r.status === "ok") strategy[a] = r.equity;
             console.log(`[auto] ${k.date} 저녁 계산 ${u.id}/${a}: ${r.status}${r.error ? ` ${r.error}` : ""} 주문 ${r.orders.length}건`);
-          } else {
-            const p = loadPlan(u.id, e, a);
-            if (p?.enabled && isMixed(p)) strategy[a] = loadLog(u.id, e, a).find((x) => x.status === "ok" && x.label === p.label)?.equity;
           }
         } catch (err) { fail++; console.error(`[auto] ${u.id}/${a} 저녁 계산 오류: ${(err as Error).message}`); }
       }
@@ -326,7 +320,6 @@ export async function tick(now = Date.now(), e: Env = process.env): Promise<void
           const a = accts.find((x) => x.id === id);
           if (a && r.status !== "holiday") parts.push(formatManual(a, r));
         }
-        for (const [id, r] of Object.entries(m.reports)) if (r.status === "ok") strategy[id] = r.equity;
         if (m.ok + m.fail) console.log(`[manual] ${k.date} 저녁 계산 ${u.id}: ${m.ok + m.fail}개 계좌 (실패 ${m.fail})`);
       } catch (err) { fail++; console.error(`[manual] ${u.id} 저녁 계산 오류: ${(err as Error).message}`); }
       try { await notifyMany(u.id, parts, "", e); }
@@ -334,7 +327,7 @@ export async function tick(now = Date.now(), e: Env = process.env): Promise<void
       try {
         const kis = kisReaders(user, e);
         if (loadAccounts(u.id, e).length || Object.keys(kis).length) {
-          const h = await refreshHistory(u.id, { e, strategy, kis });
+          const h = await refreshHistory(u.id, { e, kis });
           for (const w of h.warnings) console.log(`[dashboard] ${u.id}: ${w}`);
         }
       } catch (err) { console.error(`[dashboard] ${u.id} 기록 오류: ${(err as Error).message}`); }

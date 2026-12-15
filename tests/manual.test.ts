@@ -7,7 +7,7 @@ import type { Bar } from "@/lib/engine/types";
 import { defaultCycleSpec } from "@/lib/strategies/cycle";
 import type { SavedStrategy } from "@/lib/strategies/library";
 import {
-  applyTrade, brokerList, cleanAccount, estimateFee, forgetBroker, resetBasis, loadAccounts, loadManualLog, loadTrades, recordTrade, rewriteTrade, saveAccounts, undoLastTrade, type ManualAccount,
+  applyTrade, brokerList, cleanAccount, estimateFee, forgetBroker, loadAccounts, loadManualLog, loadTrades, recordTrade, rewriteTrade, saveAccounts, undoLastTrade, type ManualAccount,
 } from "@/lib/manual/store";
 import { formatManual, manualEveningFor, runManual } from "@/lib/manual/evening";
 import { addSnapshot, kisViewOf, lastKrSession, settleClosed, loadHistory, refreshHistory, KIS_ID } from "@/lib/manual/value";
@@ -185,12 +185,12 @@ describe("저녁 안내", () => {
 });
 
 describe("대시보드 기록", () => {
-  it("하루 한 점, 같은 날은 바꾸되 전략 평가액은 유지", () => {
-    let l = addSnapshot([], { date: "2026-11-16", total: 1, cash: 1, stock: 0, cost: 0, strategy: 5 });
+  it("하루 한 점, 같은 날은 바꿈", () => {
+    let l = addSnapshot([], { date: "2026-11-16", total: 1, cash: 1, stock: 0, cost: 0 });
     l = addSnapshot(l, { date: "2026-11-16", total: 2, cash: 2, stock: 0, cost: 0 });
     l = addSnapshot(l, { date: "2026-11-13", total: 3, cash: 3, stock: 0, cost: 0 });
     expect(l.map((x) => x.date)).toEqual(["2026-11-13", "2026-11-16"]);
-    expect(l[1]).toMatchObject({ total: 2, strategy: 5 });
+    expect(l[1]).toMatchObject({ total: 2 });
   });
 
   it("수동 계좌는 종가로, 한국투자증권은 미국 보유를 원화로 바꿔 함께 기록", async () => {
@@ -198,7 +198,7 @@ describe("대시보드 기록", () => {
     saveAccounts([a], "owner", env);
     const data = { "069500": bars(today, 10, () => 45_000), QQQ: bars(today, 10, () => 700_000) };
     const r = await refreshHistory("owner", {
-      e: env, load: loader(data, 1400), now: at(today, "19:00"), strategy: { [a.id]: 1_010_000 },
+      e: env, load: loader(data, 1400), now: at(today, "19:00"),
       kis: {
         kis: async () => ({ env: "mock", kr: { cash: 100_000, total: 600_000, holdings: [{ code: "005930", name: "삼성전자", qty: 10, avgPrice: 45_000, price: 50_000, value: 500_000 }] }, us: { holdings: [{ code: "QQQ", name: "QQQ", qty: 2, avgPrice: 450, price: 500, value: 1000 }] } }),
         "kis-ab12": async () => ({ env: "real", kr: { cash: 300_000, total: 300_000, holdings: [] } }),
@@ -206,7 +206,7 @@ describe("대시보드 기록", () => {
     });
     expect(r.warnings).toEqual([]);
     const h = loadHistory("owner", env);
-    expect(h.points[a.id][0]).toMatchObject({ date: today, total: 1_000_000 - 0 + 10 * 45_000, cash: 1_000_000, cost: 400_000, strategy: 1_010_000 });
+    expect(h.points[a.id][0]).toMatchObject({ date: today, total: 1_000_000 - 0 + 10 * 45_000, cash: 1_000_000, cost: 400_000 });
     expect(h.kis?.total).toBe(600_000 + 2 * 700_000);
     expect(h.kis?.positions.find((p) => p.ticker === "QQQ")).toMatchObject({ value: 1_400_000, avgPrice: 450 * 1400 });
     expect(h.points[KIS_ID][0].total).toBe(2_000_000);
@@ -276,17 +276,6 @@ describe("증권사 목록·기준 다시 잡기", () => {
     forgetBroker("카카오페이증권", "owner", env);
     expect(brokerList("owner", env)).not.toContain("카카오페이증권");
   });
-
-  it("시작일=오늘, 운용 금액=지금 평가액(종가, 없으면 평균단가)", () => {
-    const a = account({ cash: 500_000, positions: [{ ticker: "069500", qty: 10, avgPrice: 40000 }, { ticker: "005930", qty: 2, avgPrice: 70000 }], plan: { strategy: "saved:적립", tickers: "069500", budget: 5_000_000, startDate: "2026-01-02" } } as any);
-    saveAccounts([a], "owner", env);
-    const next = resetBasis("owner", a.id, "2026-11-17", (t) => (t === "069500" ? 50000 : undefined), env);
-    expect(next.plan).toMatchObject({ startDate: "2026-11-17", budget: 500_000 + 500_000 + 140_000 });
-    expect(loadAccounts("owner", env)[0].plan?.budget).toBe(1_140_000);
-    // 보유·예수금은 그대로
-    expect(loadAccounts("owner", env)[0].positions).toHaveLength(2);
-    expect(() => resetBasis("owner", "없음", "2026-11-17", () => undefined, env)).toThrow(/찾지 못했/);
-  });
 });
 
 it("보관함에서 지운 전략도 계좌를 고칠 때 그대로 이어 씀", () => {
@@ -331,18 +320,14 @@ describe("수동 계좌: 이미 있는 보유와 예수금", () => {
 });
 
 describe("수동 계좌: 목표 보유 기준", () => {
-  it("신호가 없는 날도 전략상 목표 수량과 지금 잔고의 차이를 안내", async () => {
+  it("신호가 없는 날은 사고팔 일 없음 (리밸런싱 날에만 실제 평가액 × 비중)", async () => {
     const data = { "069500": bars(today, 300, () => 40_000) };
-    // 11-03 에 적립 매수(5%)를 한 전략: 오늘은 신호 없음(유지). 계좌에는 10주가 있음
     const a = cleanAccount({ name: "x", cash: 600_000, positions: [{ ticker: "069500", qty: 10, avgPrice: 40_000 }],
       plan: { strategy: "saved:적립", tickers: "069500", budget: 1_000_000, startDate: "2026-11-02" } }, null, "owner", today, [cycleStrategy]);
     const r = (await runManual(a, "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner" }))!;
     expect(r.status).toBe("ok");
-    const t = r.targets!.find((x) => x.ticker === "069500")!;
-    expect(t.curQty).toBe(10);
-    expect(t.targetQty).toBe(1); // 평가액 100만 원 × 전략 비중 약 4% ÷ 4만 원
-    expect(r.orders[0]).toMatchObject({ ticker: "069500", side: "sell", qty: 9, targetQty: 1 });
-    expect(formatManual(a, r)).toContain("매도 KODEX 200 (069500) 9주");
+    expect(r.orders).toHaveLength(0);
+    expect(r.kept).toBe(true);
   });
 });
 

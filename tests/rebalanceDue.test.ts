@@ -63,7 +63,8 @@ describe("자동 매매 저녁 계산: 주기가 매일이 아닌 전략", () =>
   it("달의 마지막 거래일에는 비중을 다시 맞춤", async () => {
     const end = "2026-10-30";
     const cut = Object.fromEntries(Object.entries(data).map(([t, b]) => [t, b.filter((x) => x.date <= end)]));
-    const r = await runEvening(plan, "manual", { load: async () => ({ data: cut, names: {}, benchmark: null, warnings: [] }), now: Date.parse(`${end}T18:00:00+09:00`), env, user: "owner" });
+    const r = await runEvening(plan, "manual", { load: async () => ({ data: cut, names: {}, benchmark: null, warnings: [] }), now: Date.parse(`${end}T18:00:00+09:00`), env, user: "owner",
+      holdings: async () => ({ env: "mock" as const, cash: 10_000_000, holdings: [] }) });
     expect(r.kept).toBe(false);
     expect(r.orders.length).toBeGreaterThan(0);
   });
