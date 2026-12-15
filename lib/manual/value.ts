@@ -3,7 +3,7 @@
  *
  *   users/<사용자>/manual-history.json
  *     prices  마지막으로 받은 종가 (보유 종목 모두, 원화)
- *     points  계좌별 하루 한 점: 평가액·예수금·주식·매입 원가·전략 평가액. 한국투자증권 계좌는 "kis"
+ *     points  계좌별 하루 한 점: 평가액·예수금·주식·매입 원가. 한국투자증권 계좌는 "kis"
  *     kis     마지막으로 읽은 한국투자증권 잔고 (대시보드에서 수동 계좌와 함께 보여 줌)
  *     flows   계좌별 입금·출금 (누적 수익률에서 뺌)
  *
@@ -27,8 +27,6 @@ export interface Snapshot {
   stock: number;
   /** 보유 종목 매입 원가 합 (평균단가 × 수량) */
   cost: number;
-  /** 그날 저녁 계산의 전략 평가액 (전략이 있을 때) */
-  strategy?: number;
   /** 기록한 시각 */
   at?: string;
 }
@@ -83,25 +81,15 @@ export interface History {
   events?: Record<string, BrokerEvent[]>;
   /** 확인을 기다리는 한국투자증권 평가액 차이 */
   pending?: Record<string, PendingFlow[]>;
-  /** 계좌별 마지막 저녁 계산의 전략 평가액 흐름 (운용 시작부터) */
-  curves?: Record<string, StrategyCurve>;
 }
-
-export interface StrategyCurve { label: string; start: string; pts: [string, number][] }
 
 export const MAX_POINTS = 20_000;
 
 export function loadHistory(user: string = OWNER_ID, e: Env = process.env): History {
   try {
     const j = JSON.parse(fs.readFileSync(userFile("manual-history.json", user, e), "utf8"));
-    return { prices: j?.prices ?? null, points: j?.points && typeof j.points === "object" ? j.points : {}, kis: j?.kis ?? null, ...(j?.kisViews && typeof j.kisViews === "object" ? { kisViews: j.kisViews } : {}), flows: j?.flows && typeof j.flows === "object" ? j.flows : {}, starts: j?.starts && typeof j.starts === "object" ? j.starts : {}, ...(j?.events && typeof j.events === "object" ? { events: j.events } : {}), ...(j?.pending && typeof j.pending === "object" ? { pending: j.pending } : {}), ...(j?.curves && typeof j.curves === "object" ? { curves: j.curves } : {}) };
+    return { prices: j?.prices ?? null, points: j?.points && typeof j.points === "object" ? j.points : {}, kis: j?.kis ?? null, ...(j?.kisViews && typeof j.kisViews === "object" ? { kisViews: j.kisViews } : {}), flows: j?.flows && typeof j.flows === "object" ? j.flows : {}, starts: j?.starts && typeof j.starts === "object" ? j.starts : {}, ...(j?.events && typeof j.events === "object" ? { events: j.events } : {}), ...(j?.pending && typeof j.pending === "object" ? { pending: j.pending } : {}) };
   } catch { return { prices: null, points: {}, kis: null, flows: {}, starts: {} }; }
-}
-
-export function saveCurve(user: string, acct: string, r: { status: string; label: string; curve?: { start: string; pts: [string, number][] } }, e: Env = process.env): void {
-  if (r.status !== "ok" || !r.curve?.pts.length) return;
-  const h = loadHistory(user, e);
-  saveHistory({ ...h, curves: { ...(h.curves ?? {}), [acct]: { label: r.label, ...r.curve } } }, user, e);
 }
 
 export const kisViewIn = (h: History, acct: string = KIS_ID): KisView | null => (acct === KIS_ID ? h.kis ?? null : h.kisViews?.[acct] ?? null);
@@ -115,18 +103,16 @@ export function saveHistory(h: History, user: string = OWNER_ID, e: Env = proces
 }
 
 /** 계좌 하나의 지금 모습 (가격을 모르는 종목은 평균단가) */
-export function snapshotOf(a: ManualAccount, date: string, prices: PriceBook | null, strategy?: number, at?: string): Snapshot {
+export function snapshotOf(a: ManualAccount, date: string, prices: PriceBook | null, at?: string): Snapshot {
   const px = (t: string) => prices?.map[t]?.close;
   const total = accountValue(a, px);
   const cost = a.positions.reduce((s, p) => s + p.qty * p.avgPrice, 0);
-  return { date, total: Math.round(total), cash: Math.round(a.cash), stock: Math.round(total - a.cash), cost: Math.round(cost), ...(strategy != null ? { strategy: Math.round(strategy) } : {}), ...(at ? { at } : {}) };
+  return { date, total: Math.round(total), cash: Math.round(a.cash), stock: Math.round(total - a.cash), cost: Math.round(cost), ...(at ? { at } : {}) };
 }
 
 /** 점 하나 넣기 (같은 날은 바꿈, 날짜순) */
 export function addSnapshot(list: Snapshot[], s: Snapshot): Snapshot[] {
-  const prev = list.find((x) => x.date === s.date);
-  const merged = prev?.strategy != null && s.strategy == null ? { ...s, strategy: prev.strategy } : s;
-  return [...list.filter((x) => x.date !== s.date), merged].sort((a, b) => a.date.localeCompare(b.date)).slice(-MAX_POINTS);
+  return [...list.filter((x) => x.date !== s.date), s].sort((a, b) => a.date.localeCompare(b.date)).slice(-MAX_POINTS);
 }
 
 /** 보유 종목 종가 받기 (최근 3주 중 마지막 종가) */
@@ -249,11 +235,11 @@ export function resolvePending(user: string, acct: string, id: string, as: "flow
 }
 
 /**
- * 시세를 새로 받아 모든 계좌의 오늘 점을 기록. strategy 는 계좌별 그날 전략 평가액 (저녁 계산에서).
+ * 시세를 새로 받아 모든 계좌의 오늘 점을 기록.
  * kis 를 주면 자동 매매 계좌(id → 잔고 읽기)들의 잔고도 읽어 함께 기록 (못 읽으면 경고만).
  * 시세를 못 받으면 예전 시세(없으면 평균단가)로 기록하고 오류를 그대로 던지지 않음 → 돌려주는 warnings 에
  */
-export async function refreshHistory(user: string, opts: { e?: Env; load?: (q: DataRequest) => Promise<DataResponse>; now?: number; strategy?: Record<string, number | undefined>; kis?: Record<string, () => Promise<KisRaw | null>> } = {}): Promise<{ history: History; warnings: string[] }> {
+export async function refreshHistory(user: string, opts: { e?: Env; load?: (q: DataRequest) => Promise<DataResponse>; now?: number; kis?: Record<string, () => Promise<KisRaw | null>> } = {}): Promise<{ history: History; warnings: string[] }> {
   const e = opts.e ?? process.env;
   const now = opts.now ?? Date.now();
   const accounts = loadAccounts(user, e);
@@ -282,7 +268,7 @@ export async function refreshHistory(user: string, opts: { e?: Env; load?: (q: D
   const flows: NonNullable<History["flows"]> = {};
   for (const [k, v] of Object.entries(h.flows ?? {})) if (ids.has(k) || isExtraKisId(k)) flows[k] = v;
   h.flows = flows;
-  for (const a of accounts) points[a.id] = addSnapshot(points[a.id] ?? [], snapshotOf(a, date, h.prices, opts.strategy?.[a.id], at));
+  for (const a of accounts) points[a.id] = addSnapshot(points[a.id] ?? [], snapshotOf(a, date, h.prices, at));
   for (const [id, raw] of raws) {
     const k = kisViewOf(raw, h.prices, now);
     Object.assign(h, storeKisView(h, id, k, now));
@@ -290,7 +276,7 @@ export async function refreshHistory(user: string, opts: { e?: Env; load?: (q: D
     if (raw.eventsNote) warnings.push(raw.eventsNote);
     const stock = k.positions.reduce((a, p) => a + p.value, 0);
     const list = raw.us?.holdings.length ? points[id] ?? [] : settleClosed(points[id] ?? [], lastKrSession(now), date, Math.round(stock));
-    points[id] = addSnapshot(list, { date, total: k.total, cash: k.cash, stock: Math.round(stock), cost: Math.round(k.positions.reduce((a, p) => a + p.qty * p.avgPrice, 0)), ...(opts.strategy?.[id] != null ? { strategy: Math.round(opts.strategy[id]!) } : {}), at });
+    points[id] = addSnapshot(list, { date, total: k.total, cash: k.cash, stock: Math.round(stock), cost: Math.round(k.positions.reduce((a, p) => a + p.qty * p.avgPrice, 0)), at });
   }
   h.points = points;
   saveHistory(h, user, e);
@@ -363,7 +349,7 @@ export function putFlow(user: string, accountId: string, x: { date: string; amou
 function todayPoint(list: Snapshot[], a: ManualAccount, prices: PriceBook | null, now: number): Snapshot[] {
   if (!list.length) return list;
   const date = kst(now).date;
-  return addSnapshot(list, snapshotOf(a, date, prices, list.find((p) => p.date === date)?.strategy, new Date(now).toISOString()));
+  return addSnapshot(list, snapshotOf(a, date, prices, new Date(now).toISOString()));
 }
 
 export function deleteFlow(user: string, id: string, e: Env = process.env, now = Date.now()): ManualAccount | null {
@@ -398,8 +384,7 @@ export function recordEdit(user: string, prev: ManualAccount, next: ManualAccoun
   const diff = Math.round(accountValue(next, px) - accountValue(prev, px));
   const date = kst(now).date;
   const at = new Date(now).toISOString();
-  const strategy = list.find((p) => p.date === date)?.strategy;
-  const points = { ...h.points, [next.id]: addSnapshot(list, snapshotOf(next, date, h.prices, strategy, at)) };
+  const points = { ...h.points, [next.id]: addSnapshot(list, snapshotOf(next, date, h.prices, at)) };
   saveHistory({ ...h, points }, user, e);
   if (diff === 0) return null;
   return addFlow(user, next.id, { date, amount: diff, note: "계좌 고침", auto: true }, e, now - 1);

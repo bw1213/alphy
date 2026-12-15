@@ -86,20 +86,6 @@ export function forgetBroker(name: string, user: string = OWNER_ID, e: Env = pro
   saveFile({ ...f, brokers: f.brokers.filter((b) => b !== name) }, user, e);
 }
 
-export function resetBasis(user: string, accountId: string, today: string, price: (t: string) => number | undefined, e: Env = process.env): ManualAccount {
-  const list = loadAccounts(user, e);
-  const i = list.findIndex((a) => a.id === accountId);
-  if (i < 0) throw new Error("그 계좌를 찾지 못했습니다.");
-  const a = list[i];
-  if (!a.plan) throw new Error("이 계좌에는 전략이 없습니다. 먼저 전략을 정하세요.");
-  const value = Math.round(accountValue(a, price));
-  if (value < 100_000) throw new Error(`지금 계좌 평가액이 ${value.toLocaleString("ko-KR")}원이라 운용 금액(10만 원 이상)으로 쓸 수 없습니다. 예수금·보유를 먼저 맞춰 주세요.`);
-  const now = new Date().toISOString();
-  list[i] = { ...a, plan: { ...a.plan, startDate: today, budget: value, updatedAt: now }, updatedAt: now };
-  saveAccounts(list, user, e);
-  return list[i];
-}
-
 export function getAccount(id: string, user: string = OWNER_ID, e: Env = process.env): ManualAccount {
   const a = loadAccounts(user, e).find((x) => x.id === id);
   if (!a) throw new Error("그 계좌를 찾지 못했습니다. 화면을 새로고침해 보세요.");
@@ -304,7 +290,6 @@ export function appendManualLog(accountId: string, r: EveningReport, user: strin
   const ids = new Set(loadAccounts(user, e).map((a) => a.id));
   const next: Record<string, EveningReport[]> = {};
   for (const [k, v] of Object.entries(all)) if (ids.has(k)) next[k] = v;
-  const { curve: _curve, ...entry } = r;
-  next[accountId] = [entry, ...(next[accountId] ?? []).filter((x) => !(x.runDate === r.runDate && x.trigger === r.trigger))].slice(0, MAX_LOG);
+  next[accountId] = [r, ...(next[accountId] ?? []).filter((x) => !(x.runDate === r.runDate && x.trigger === r.trigger))].slice(0, MAX_LOG);
   writeUserFile("manual-log.json", JSON.stringify(next), user, e);
 }

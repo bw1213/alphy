@@ -52,7 +52,6 @@ function Guide({ r, onRecord, done }: { r: EveningReport; onRecord: (o: AutoOrde
     <div style={{ display: "grid", gap: 10 }}>
       <div className="kpis">
         <div className="kpi"><div className="k">기록한 계좌 평가액</div><div className="v">{won(r.accountTotal ?? 0)}</div><div className="s">예수금 {won(r.accountCash ?? 0)} · 시세 {r.dataDate}</div></div>
-        <div className="kpi"><div className="k">전략 계산 평가액 (가상)</div><div className="v">{won(r.equity ?? 0)}</div><div className="s">운용 금액에서 출발한 백테스트</div></div>
         <div className="kpi"><div className="k">할 일</div><div className="v">{r.orders.length}건</div><div className="s">{r.kept ? "목표 보유와 같음 (보유 유지)" : "직접 주문할 것"}</div></div>
       </div>
       {r.orders.length > 0 && (
@@ -122,7 +121,6 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
   /** 지우기를 한 번 누른 체결 기록 id (한 번 더 누르면 지움) */
   const [tradeDel, setTradeDel] = useState("");
   const [open, setOpen] = useState(0);
-  const [resetAsk, setResetAsk] = useState(false);
   const [brokerText, setBrokerText] = useState<string | null>(null);
   const priceTried = useRef(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -344,18 +342,7 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
                   <button disabled={!!busy} onClick={() => act("prices", refreshPrices)}>{busy === "prices" ? "시세 받는 중…" : "시세 새로 받기"}</button>
                   <span className="help" style={{ margin: 0 }}>{st?.prices ? `시세 ${st.prices.at.slice(0, 10)} 받음 (종가)` : "아직 시세 없음: 평가액은 평균단가로 계산"}</span>
-                  {acc.plan && (!resetAsk
-                    ? <button style={{ marginLeft: "auto" }} disabled={!!busy} onClick={() => setResetAsk(true)}>전략 기준 다시 잡기</button>
-                    : <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-                        <button className="primary" style={{ width: "auto", padding: "8px 12px", fontSize: 14 }} disabled={!!busy}
-                          onClick={() => act("reset", async () => {
-                            const r: any = await fetchJob("/api/manual?kind=reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reset", accountId: acc.id }) }, undefined, undefined, 720, 2000, "기준 다시 잡기");
-                            setMsg(`전략 기준을 오늘(${r.startDate}), 지금 계좌 평가액 ${won(r.budget)}으로 다시 잡았습니다. 다음 저녁 계산부터 이 금액에서 출발합니다.${r.warning ? ` ${r.warning}` : ""}`);
-                          }).then(() => setResetAsk(false))}>{busy === "reset" ? "다시 잡는 중…" : "오늘·지금 잔고로 다시 잡기"}</button>
-                        <button disabled={!!busy} onClick={() => setResetAsk(false)}>아니요</button>
-                      </span>)}
                 </div>
-                {resetAsk && <p className="help">운용 시작일을 오늘로, 운용 금액을 지금 계좌 평가액(종가를 새로 받아 계산)으로 바꿉니다. 예전 시작일부터 계산한 전략 평가액(가상)이 실제 계좌와 크게 다를 때 쓰세요. 보유·예수금·체결 기록은 그대로입니다.</p>}
                 {acc.positions.length > 0 && (
                   <div className="tablewrap" style={{ marginTop: 10 }}><table>
                     <thead><tr><th>종목</th><th>수량</th><th>평균단가</th><th>종가</th><th>매입 금액</th><th>평가액</th><th>수익금액</th><th>수익률</th></tr></thead>

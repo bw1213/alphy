@@ -56,7 +56,7 @@ export async function autoReport(acct: string = KIS_ID, withRaw = false) {
     scheduler: loadState().evening ?? null,
     perf: perf ? { key: perf.key, base: perf.base ?? null, budget: perf.budget, points: perf.points.slice(-7), summary: summarize(perf) } : null,
     evenings: loadLog(u.id, process.env, acct).slice(0, 4).map((r) => ({ runDate: r.runDate, ranAt: r.ranAt, trigger: r.trigger, status: r.status, label: r.label, market: r.market, dataDate: r.dataDate,
-      equity: r.equity, accountTotal: r.accountTotal, accountCash: r.accountCash, accountStock: r.accountStock, accountPnl: r.accountPnl, lossStop: r.lossStop ?? null,
+      base: r.base, accountTotal: r.accountTotal, accountCash: r.accountCash, accountStock: r.accountStock, accountPnl: r.accountPnl, lossStop: r.lossStop ?? null,
       orders: r.orders.map((o) => ({ side: o.side, ticker: o.ticker, qty: o.qty, cur: o.curQty, target: o.targetQty })), warnings: r.warnings, error: r.error })),
     morning: days.map((d) => ({ date: d.date, market: d.market, env: d.env, phase: d.phase, reason: d.reason, items: d.items.map((i) => ({ side: i.side, ticker: i.ticker, qty: i.qty, status: i.status, filled: i.filledQty, avg: i.avgPrice, error: i.error })), log: d.log.slice(-10) })),
     intraday: intra.map((d) => ({ date: d.date, market: d.market, done: d.done, reason: d.reason, levels: d.levels.length, sells: d.sells.length, log: d.log.slice(-6) })),
