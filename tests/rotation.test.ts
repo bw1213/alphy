@@ -101,6 +101,27 @@ describe("모멘텀 회전 (조절 많은 버전)", () => {
   });
 });
 
+describe("위험자산 한도 (IRP)", () => {
+  const p = () => ({ ...defaults("rotation_plus"), topK: 2, safe1: 423160, safe2: 476760 });
+  it("안전자산 말고는 한도까지만, 줄인 몫은 오르는 안전자산으로", () => {
+    const d = { "069500": walk(0.003, 0.01), "133690": walk(0.0025, 0.01), "476760": walk(0.001, 0.005), "423160": walk(0.0001, 0) };
+    const off = firstBuys(run("rotation_plus", d, p()));
+    expect(off["069500"] + off["133690"]).toBeCloseTo(1, 1);
+    const w = firstBuys(run("rotation_plus", d, { ...p(), riskCap: 70 }));
+    expect(w["069500"] + w["133690"]).toBeCloseTo(0.7, 1);
+    expect(w["476760"]).toBeCloseTo(0.3, 1);
+    expect(w["423160"]).toBeUndefined();
+  });
+  it("이미 고른 안전자산이 있으면 그 종목이 줄인 몫을 받고, 한도 안이면 그대로", () => {
+    const d = { "069500": walk(0.003, 0.01), "476760": walk(0.0025, 0.005), "423160": walk(0.0001, 0), DOWN: walk(-0.002, 0.01) };
+    const w = firstBuys(run("rotation_plus", d, { ...p(), riskCap: 40 }));
+    expect(w["069500"]).toBeCloseTo(0.4, 1);
+    expect(w["476760"]).toBeCloseTo(0.6, 1);
+    const same = firstBuys(run("rotation_plus", d, { ...p(), riskCap: 70 }));
+    expect(same["069500"]).toBeCloseTo(0.5, 1);
+  });
+});
+
 describe("모멘텀 회전(조절) 고르는 법 바꾸기", () => {
   const d = () => ({ SMOOTH: walk(0.002, 0), JUMPY: walk(0.003, 0.03) });
   const p1 = () => ({ ...defaults("rotation_plus"), topK: 1 });
