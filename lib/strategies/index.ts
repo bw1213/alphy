@@ -201,6 +201,7 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.turn  1 = 1년 수익률은 양수인데 최근 1개월이 음수인 종목(꺾이는 중)은 후보에서 뺌
 // p.mid   0보다 크면 미국 중간선거가 있는 해(2002·2006·…·2026)에는 고른 비중을 p.mid% 로 줄이고 남는 몫은 피난처로
 // p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
+// p.riskCap 0보다 크면 안전자산(p.safe1~3 종목코드)이 아닌 종목 합계를 p.riskCap% 까지로 줄이고(IRP 위험자산 70% 한도), 줄인 몫은 안전자산으로
 ctx.state.flatDaily = p.flatDaily > 0 ? p.flatDaily : 0;
 if (p.tr === 1) ctx.tr = true;
 const R = (t, n, skip = 0) => ctx.ret(t, n, skip);
@@ -245,6 +246,27 @@ const parkRest = (w) => {
   if (rest > 0.01) { w[park] = (w[park] ?? 0) + rest; ctx.notes[park] = \`남는 현금 \${(rest * 100).toFixed(0)}%\`; }
   return w;
 };
+const safeSet = new Set([p.safe1, p.safe2, p.safe3].filter((c) => c > 0).map((c) => String(c).padStart(6, "0")));
+const capRisk = (w) => {
+  if (!(p.riskCap > 0)) return w;
+  const cap = p.riskCap / 100;
+  const risky = Object.keys(w).filter((t) => !safeSet.has(t) && w[t] > 0);
+  const sum = risky.reduce((a, t) => a + w[t], 0);
+  if (sum <= cap + 1e-9) return w;
+  const freed = sum - cap;
+  for (const t of risky) { w[t] *= cap / sum; ctx.notes[t] = (ctx.notes[t] ? ctx.notes[t] + " · " : "") + \`위험자산 \${p.riskCap}% 한도\`; }
+  const held = Object.keys(w).filter((t) => safeSet.has(t) && w[t] > 0);
+  if (held.length) {
+    const hs = held.reduce((a, t) => a + w[t], 0);
+    for (const t of held) w[t] += freed * w[t] / hs;
+    return w;
+  }
+  const cand = ctx.tickers.filter((t) => safeSet.has(t) && ctx.close(t) > 0);
+  const up = cand.filter((t) => score(t, p.lb ?? 0) > 0).sort((a, b) => score(b, p.lb ?? 0) - score(a, p.lb ?? 0));
+  const dest = up[0] ?? cand.filter((t) => Number.isFinite(vol(t))).sort((a, b) => vol(a) - vol(b))[0];
+  if (dest) { w[dest] = (w[dest] ?? 0) + freed; ctx.notes[dest] = \`위험자산 한도로 남는 \${(freed * 100).toFixed(0)}%\`; }
+  return w;
+};
 const finish = (w) => {
   if (p.rev > 0) {
     const lag = ctx.tickers.filter((t) => ctx.close(t) > 0 && t !== park && Number.isFinite(R(t, 756))).sort((a, b) => R(a, 756) - R(b, 756))[0];
@@ -268,7 +290,7 @@ const finish = (w) => {
       for (const t of Object.keys(w)) ctx.notes[t] = (ctx.notes[t] ? ctx.notes[t] + " · " : "") + \`전략 흐름이 \${p.eq}번 평균 아래라 \${p.ecut}%만\`;
     }
   }
-  return parkRest(w);
+  return capRisk(parkRest(w));
 };
 const one = (lb, K) => {
   const ok = ctx.tickers.filter((t) => t !== park && ctx.close(t) > 0 && Number.isFinite(score(t, lb)));
@@ -567,6 +589,10 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "hot", label: "200일선보다 이만큼(%) 넘게 오른 종목 빼기 (0 끔)", default: 0, min: 0, max: 200, step: 10 },
       { key: "mid", label: "미국 중간선거 해에 담을 비중(%, 0 끔)", default: 0, min: 0, max: 100, step: 10 },
       { key: "turn", label: "1년 오름·1개월 내림(꺾이는 중) 종목 빼기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
+      { key: "riskCap", label: "위험자산 한도(%, 0 끔, IRP는 70): 안전자산 종목 말고는 이만큼까지만", default: 0, min: 0, max: 100, step: 5 },
+      { key: "safe1", label: "안전자산 종목코드 1 (0 없음, 예: 423160)", default: 0, min: 0, max: 999999, step: 1 },
+      { key: "safe2", label: "안전자산 종목코드 2 (0 없음)", default: 0, min: 0, max: 999999, step: 1 },
+      { key: "safe3", label: "안전자산 종목코드 3 (0 없음)", default: 0, min: 0, max: 999999, step: 1 },
     ],
     rebalance: "M", stopLoss: null, takeProfit: null,
     warmup: () => 253,
