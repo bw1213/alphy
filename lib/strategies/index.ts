@@ -194,6 +194,7 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.rev   0보다 크면 3년 수익률이 가장 나쁜 종목에 p.rev% 를 담고 나머지는 그만큼 줄임
 // p.eq    0보다 크면 이 전략을 그대로 따른 가상 계좌가 최근 p.eq번 계산의 평균 아래일 때 비중을 p.ecut% 로 줄임
 // p.tr    1 = 수익률·변동성을 배당·분배금까지 넣은 값으로 계산 (분배금이 많은 채권·금리 ETF가 덜 불리하게)
+//       2 = 순위는 가격으로 매기고, 오르고 있는지(모멘텀 문턱·피난처 3개월·카나리아)만 분배금 넣고 판단
 // p.er    0보다 크면 모멘텀에 최근 p.er일 효율 비율(|n일 변화| ÷ 하루 변화 합, 1에 가까울수록 곧게 오름)을 곱해 순위를 매김
 // p.fip   1 = 모멘텀 상위 2×topK 후보 중 1년 동안 오른 날 비율이 높은(꾸준히 오른) 순으로 topK 를 고름
 // p.hi52  1 = 순위를 모멘텀 대신 1년 최고가에 얼마나 가까운지로 매김 (모멘텀 문턱은 그대로)
@@ -205,16 +206,19 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 ctx.state.flatDaily = p.flatDaily > 0 ? p.flatDaily : 0;
 if (p.tr === 1) ctx.tr = true;
 const R = (t, n, skip = 0) => ctx.ret(t, n, skip);
-const score = (t, lb) => {
-  const a = [R(t, 21), R(t, 63), R(t, 126), R(t, 252)];
+const RT = p.tr === 2 ? (t, n, skip = 0) => { ctx.tr = true; const v = ctx.ret(t, n, skip); ctx.tr = false; return v; } : R;
+const scoreBy = (f) => (t, lb) => {
+  const a = [f(t, 21), f(t, 63), f(t, 126), f(t, 252)];
   if (!a.every(Number.isFinite)) return NaN;
   const m = lb === 1 ? (12 * a[0] + 4 * a[1] + 2 * a[2] + a[3]) / 19
     : lb === 2 ? (a[1] + a[2] + a[3]) / 3
     : lb === 3 ? a[2]
-    : lb === 4 ? R(t, 252, 21)
+    : lb === 4 ? f(t, 252, 21)
     : (a[0] + a[1] + a[2] + a[3]) / 4;
   return Number.isFinite(m) ? m * 100 : NaN;
 };
+const score = scoreBy(R);
+const absScore = p.tr === 2 ? scoreBy(RT) : score;
 const vol = (t) => ctx.volatility(t, 60);
 const effRatio = (t, n) => {
   const h = ctx.history(t, n + 1);
@@ -262,7 +266,7 @@ const capRisk = (w) => {
     return w;
   }
   const cand = ctx.tickers.filter((t) => safeSet.has(t) && ctx.close(t) > 0);
-  const up = cand.filter((t) => score(t, p.lb ?? 0) > 0).sort((a, b) => score(b, p.lb ?? 0) - score(a, p.lb ?? 0));
+  const up = cand.filter((t) => absScore(t, p.lb ?? 0) > 0).sort((a, b) => score(b, p.lb ?? 0) - score(a, p.lb ?? 0));
   const dest = up[0] ?? cand.filter((t) => Number.isFinite(vol(t))).sort((a, b) => vol(a) - vol(b))[0];
   if (dest) { w[dest] = (w[dest] ?? 0) + freed; ctx.notes[dest] = \`위험자산 한도로 남는 \${(freed * 100).toFixed(0)}%\`; }
   return w;
@@ -297,7 +301,7 @@ const one = (lb, K) => {
   const w = {};
   if (!ok.length) return { w, ranked: [], picks: [], scale: 1, safe: null };
   const ranked = ok.filter(allowed).sort((a, b) => rankScore(b, lb) - rankScore(a, lb));
-  let picks = ranked.filter((t) => score(t, lb) > p.minMom).slice(0, p.fip === 1 ? 2 * K : K);
+  let picks = ranked.filter((t) => absScore(t, lb) > p.minMom).slice(0, p.fip === 1 ? 2 * K : K);
   if (p.fip === 1) picks = picks.sort((a, b) => (upDays(b) || -9) - (upDays(a) || -9)).slice(0, K);
   const slot = 1 / K;
   if (p.wmode === 1 && picks.length > 1 && picks.every((t) => Number.isFinite(vol(t)) && vol(t) > 0)) {
@@ -318,7 +322,7 @@ const one = (lb, K) => {
   } else for (const t of picks) w[t] = slot;
   let scale = 1;
   if (p.canary > 0) {
-    const up = ok.filter((t) => score(t, lb) > 0).length / ok.length * 100;
+    const up = ok.filter((t) => absScore(t, lb) > 0).length / ok.length * 100;
     if (up < p.canary) scale = p.cut / 100;
   }
   if (p.volT > 0 && picks.length) {
@@ -344,10 +348,10 @@ const one = (lb, K) => {
   if (p.safe === 1) {
     const rest = 1 - Object.values(w).reduce((a, b) => a + b, 0);
     const s = ok.filter((t) => Number.isFinite(vol(t)) && vol(t) > 0).sort((a, b) => vol(a) - vol(b))[0];
-    if (s && rest > 0.01 && R(s, 63) > 0) { w[s] = (w[s] ?? 0) + rest; safe = { t: s, rest }; }
+    if (s && rest > 0.01 && RT(s, 63) > 0) { w[s] = (w[s] ?? 0) + rest; safe = { t: s, rest }; }
   } else if (p.safe >= 2) {
     const rest = 1 - Object.values(w).reduce((a, b) => a + b, 0);
-    const ss = ok.filter((t) => Number.isFinite(vol(t)) && vol(t) > 0 && R(t, 63) > 0).sort((a, b) => vol(a) - vol(b)).slice(0, p.safe);
+    const ss = ok.filter((t) => Number.isFinite(vol(t)) && vol(t) > 0 && RT(t, 63) > 0).sort((a, b) => vol(a) - vol(b)).slice(0, p.safe);
     if (ss.length && rest > 0.01) { for (const t of ss) w[t] = (w[t] ?? 0) + rest / ss.length; safe = { t: ss[0], rest }; }
   }
   return { w, ranked, picks, scale, safe };
@@ -356,13 +360,14 @@ const lbName = ["1·3·6·12개월", "최근 무게", "3·6·12개월", "6개월
 const lbs = p.ens === 1 ? [0, 2] : [p.lb ?? 0];
 for (const t of ctx.tickers) {
   if (!(ctx.close(t) > 0) || t === park) continue;
-  const ms = lbs.map((lb) => score(t, lb));
+  const ms = lbs.map((lb) => absScore(t, lb));
   if (!ms.some(Number.isFinite)) continue;
   const s = {};
   lbs.forEach((lb, k) => { s[\`모멘텀 \${lbName[lb] ?? lbName[0]}\`] = ms[k]; });
   const best = Math.max(...ms.filter(Number.isFinite));
   s[\`\${p.minMom}% 넘으려면\`] = best <= p.minMom && !lbs.includes(4) ? ((1 + p.minMom / 100) / (1 + best / 100) - 1) * 100 : NaN;
-  s["3개월"] = R(t, 63) * 100;
+  if (p.tr === 2) lbs.forEach((lb) => { s[\`순위 점수 \${lbName[lb] ?? lbName[0]}\`] = score(t, lb); });
+  s["3개월"] = RT(t, 63) * 100;
   s["변동성"] = vol(t) * Math.sqrt(252) * 100;
   ctx.scores[t] = s;
 }
@@ -385,9 +390,9 @@ if (p.ens === 1) {
 }
 const { w, ranked, picks, scale, safe } = one(p.lb, p.topK);
 if (!ranked.length) return finish({});
-for (const t of picks) ctx.notes[t] = \`모멘텀 \${score(t, p.lb).toFixed(1)}% (\${ranked.indexOf(t) + 1}위)\${scale < 1 ? \` · 비중 \${(scale * 100).toFixed(0)}%로 줄임\` : ""}\`;
+for (const t of picks) ctx.notes[t] = \`모멘텀 \${absScore(t, p.lb).toFixed(1)}% (\${ranked.indexOf(t) + 1}위)\${scale < 1 ? \` · 비중 \${(scale * 100).toFixed(0)}%로 줄임\` : ""}\`;
 if (safe) ctx.notes[safe.t] = \`피난처(가장 덜 출렁임) \${(safe.rest * 100).toFixed(0)}%\`;
-for (const t of ctx.held()) if (!w[t]) ctx.notes[t] = Number.isFinite(score(t, p.lb)) && score(t, p.lb) <= p.minMom ? \`모멘텀 \${score(t, p.lb).toFixed(1)}% → 현금\` : \`상위 \${p.topK}에서 빠짐\`;
+for (const t of ctx.held()) if (!w[t]) ctx.notes[t] = Number.isFinite(absScore(t, p.lb)) && absScore(t, p.lb) <= p.minMom ? \`모멘텀 \${absScore(t, p.lb).toFixed(1)}% → 현금\` : \`상위 \${p.topK}에서 빠짐\`;
 return finish(w);`;
 
 const trendParityCode = `// 추세 + 위험 균형: 매달 말, 각 종목을 덜 출렁이는 만큼 더 많이(60일 변동성의 역수) 나눠 담되,
@@ -582,7 +587,7 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "rev", label: "3년 가장 부진한 종목에 담을 몫(%, 0 끔)", default: 0, min: 0, max: 30, step: 5 },
       { key: "eq", label: "전략 흐름 브레이크: 최근 몇 번 계산 평균과 비교(0 끔)", default: 0, min: 0, max: 24, step: 1 },
       { key: "ecut", label: "브레이크 때 남길 비중(%)", default: 50, min: 0, max: 100, step: 10 },
-      { key: "tr", label: "분배금 넣은 수익률로 고르기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
+      { key: "tr", label: "분배금 넣은 수익률 (0 끔, 1 모두, 2 오르는지 판단만)", default: 0, min: 0, max: 2, step: 1 },
       { key: "er", label: "곧게 오르는 종목 우대: 효율 비율 기간(일, 0 끔)", default: 0, min: 0, max: 252, step: 21 },
       { key: "fip", label: "꾸준히 오른 종목 우대 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
       { key: "hi52", label: "1년 최고가에 가까운 순으로 고르기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
