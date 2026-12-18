@@ -184,7 +184,7 @@ describe("모멘텀 회전(조절) 분배금 판단 (tr 2)", () => {
   const kofr = walk(-0.0001, 0);
   const divs = dates.filter((d, i) => i && d.slice(5, 7) !== dates[i - 1].slice(5, 7)).map((date) => ({ date, amount: 0.25 }));
   const go = (tr: number) => runBacktest({
-    data: { K: kofr }, dividends: { K: divs }, strategy: (ctx) => def("rotation_plus").targetWeights(ctx, { ...defaults("rotation_plus"), tr }),
+    data: { K: kofr }, dividends: { K: divs }, strategy: (ctx: any) => def("rotation_plus").targetWeights(ctx, { ...defaults("rotation_plus"), tr }),
     settings: { rebalance: "M", stopLoss: null, takeProfit: null, rebalanceBand: 0.02, warmup: 252 },
     costs: { commission: 0, slippage: 0, sellTax: 0 }, initialCash: 1e8,
   } as any);
