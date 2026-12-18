@@ -180,6 +180,25 @@ describe("현금·금리 ETF만 있을 때 매일 계산 (ctx.state.flatDaily)",
   });
 });
 
+describe("모멘텀 회전(조절) 분배금 판단 (tr 2)", () => {
+  const kofr = walk(-0.0001, 0);
+  const divs = dates.filter((d, i) => i && d.slice(5, 7) !== dates[i - 1].slice(5, 7)).map((date) => ({ date, amount: 0.25 }));
+  const go = (tr: number) => runBacktest({
+    data: { K: kofr }, dividends: { K: divs }, strategy: (ctx: any) => def("rotation_plus").targetWeights(ctx, { ...defaults("rotation_plus"), tr }),
+    settings: { rebalance: "M", stopLoss: null, takeProfit: null, rebalanceBand: 0.02, warmup: 252 },
+    costs: { commission: 0, slippage: 0, sellTax: 0 }, initialCash: 1e8,
+  } as any);
+
+  it("가격만 보면 금리 ETF 모멘텀이 음수라 현금, 분배금 넣고 판단하면 보유", () => {
+    expect(go(0).trades).toHaveLength(0);
+    const res = go(2);
+    expect(res.trades.length).toBeGreaterThan(0);
+    const sc = res.signal!.scores!.K;
+    expect(sc["모멘텀 1·3·6·12개월"]).toBeGreaterThan(0);
+    expect(sc["순위 점수 1·3·6·12개월"]).toBeLessThan(0);
+  });
+});
+
 describe("전략 계산 수치 (ctx.scores)", () => {
   it("모멘텀 회전(조절)은 마지막 날 종목별 모멘텀·기준까지·3개월·변동성을 남김", () => {
     const res = run("rotation_plus", { UP: walk(0.002, 0.01), DOWN: walk(-0.002, 0.01) });

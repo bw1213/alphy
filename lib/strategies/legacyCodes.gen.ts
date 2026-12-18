@@ -7,6 +7,7 @@ export const LEGACY_CODES: Record<string, string> = {
   "3ef3e30303e2faf1": "rotation_plus",
   "5334c9fa4a152c1a": "rotation_plus",
   "5a7035227136e0ee": "rotation_plus",
+  "5d308a6d6be5a710": "rotation_plus",
   "8cbb273d6fbabb5b": "rotation_plus",
   "ae15dff06eb19f95": "rotation_plus",
   "c29b3c9f1a7e3f65": "rotation_plus",
