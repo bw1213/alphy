@@ -32,7 +32,7 @@ export function parseDayOrders(rows: any[]): DayOrder[] {
   return rows.filter((r) => r && r.odno).map((r) => {
     const qty = num(r.ord_qty), filled = num(r.tot_ccld_qty);
     const cancelled = String(r.cncl_yn ?? "").toUpperCase() === "Y" || /취소/.test(String(r.sll_buy_dvsn_cd_name ?? "")) || num(r.cncl_cfrm_qty) > 0;
-    const rmn = r.rmn_qty !== undefined ? num(r.rmn_qty) : Math.max(0, qty - filled);
+    const rmn = r.rmn_qty !== undefined ? num(r.rmn_qty) : r.nccs_qty !== undefined ? num(r.nccs_qty) : Math.max(0, qty - filled);
     return {
       orderNo: String(r.odno), orgNo: String(r.ord_gno_brno ?? ""), code: String(r.pdno ?? ""), name: String(r.prdt_name ?? "").trim(),
       side: String(r.sll_buy_dvsn_cd) === "01" ? "sell" : "buy",
@@ -42,10 +42,38 @@ export function parseDayOrders(rows: any[]): DayOrder[] {
   });
 }
 
+export const isPensionAccount = (acntPrdtCd?: string) => acntPrdtCd === "29";
+
+/** 퇴직연금(상품코드 29)은 일반 주문체결조회가 안 되고, 전용 조회는 오늘 주문만 줌 */
+async function listPensionOrders(client: KisClient): Promise<DayOrder[]> {
+  const { cano, acntPrdtCd } = client.cred;
+  const rows: any[] = [];
+  let fk = "", nk = "", trCont = "";
+  for (let page = 0; page < 10; page++) {
+    const r = await client.call({
+      method: "GET",
+      path: "/uapi/domestic-stock/v1/trading/pension/inquire-daily-ccld",
+      trId: "TTTC2201R",
+      trCont,
+      query: {
+        CANO: cano!, ACNT_PRDT_CD: acntPrdtCd!, USER_DVSN_CD: "%%", SLL_BUY_DVSN_CD: "00", CCLD_NCCS_DVSN: "%%", INQR_DVSN_3: "00",
+        CTX_AREA_FK100: fk, CTX_AREA_NK100: nk,
+      },
+    });
+    rows.push(...((r.body.output as any[]) ?? (r.body.output1 as any[]) ?? []));
+    if (r.trCont !== "M" && r.trCont !== "F") break;
+    fk = String(r.body.ctx_area_fk100 ?? "");
+    nk = String(r.body.ctx_area_nk100 ?? "");
+    trCont = "N";
+  }
+  return parseDayOrders(rows);
+}
+
 /** 그날 주문·체결 내역 (기본 오늘, 한국 시간 날짜 YYYY-MM-DD) */
 export async function listDayOrders(client: KisClient, date: string): Promise<DayOrder[]> {
   const { cano, acntPrdtCd } = client.cred;
   if (!cano || !acntPrdtCd) throw new Error("계좌번호가 설정되지 않았습니다");
+  if (isPensionAccount(acntPrdtCd)) return listPensionOrders(client);
   const rows: any[] = [];
   let fk = "", nk = "", trCont = "";
   for (let page = 0; page < 10; page++) {

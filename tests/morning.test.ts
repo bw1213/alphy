@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDay, morningFollow, morningStart, pickReport, stopDay, type Broker } from "@/lib/auto/morning";
+import { formatDay, morningFollow, morningStart, pickReport, stopDay, unfinishedItems, type Broker } from "@/lib/auto/morning";
 import type { EveningReport } from "@/lib/auto/evening";
 import type { AutoPlan } from "@/lib/auto/store";
 import { parseDayOrders, type DayOrder } from "@/lib/kis/orders";
@@ -125,6 +125,23 @@ describe("주문·체결 내역 읽기", () => {
     const [a, b] = parseDayOrders(rows);
     expect(a).toMatchObject({ orderNo: "0000123", orgNo: "91252", side: "buy", qty: 3, filledQty: 1, openQty: 2, avgPrice: 80000, cancelled: false });
     expect(b).toMatchObject({ side: "sell", cancelled: true, openQty: 0 });
+  });
+  it("퇴직연금 미체결내역 응답(nccs_qty)", () => {
+    const [a] = parseDayOrders([{ odno: "0000200", pdno: "423160", sll_buy_dvsn_cd: "02", ord_qty: "5", tot_ccld_qty: "2", nccs_qty: "3" }]);
+    expect(a).toMatchObject({ qty: 5, filledQty: 2, openQty: 3 });
+  });
+});
+
+describe("주문 내역을 못 읽는 계좌", () => {
+  it("체결을 모르면 다음 날 다시 주문하지 않음", async () => {
+    const b = fake({ cash: 1e9 });
+    b.orders = async () => { throw new Error("조회 불가"); };
+    let d = await morningStart(plan, [report([buy("B", 10, 10_000)])], b, at(TODAY, "08:40"));
+    d = await morningFollow(d, b, at(TODAY, "09:00"), "10:00");
+    expect(d.items[0].fillUnknown).toBe(true);
+    d = await morningFollow(d, b, at(TODAY, "10:00"), "10:00");
+    expect(d.phase).toBe("done");
+    expect(unfinishedItems([d], plan.label, "KR", TODAY)).toEqual([]);
   });
 });
 

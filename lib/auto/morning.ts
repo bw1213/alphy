@@ -32,6 +32,8 @@ export interface MorningItem {
   error?: string;
   placedAt?: string;
   retry?: number;
+  /** 주문 내역을 못 읽어 체결 수량을 모름. 다음 날 다시 주문하지 않음 */
+  fillUnknown?: boolean;
 }
 
 export interface MorningDay {
@@ -191,7 +193,13 @@ export async function morningFollow(d: MorningDay, b: Broker, now: number, cutof
   const hm = hhmm(now, d.market);
   d.lastCheck = now;
   if (d.items.some((x) => x.orderNo)) {
-    try { applyFills(d, await b.orders(d.date)); } catch (err) { d.log.push(`${hm} 체결 조회 실패: ${(err as Error).message}`); }
+    try {
+      applyFills(d, await b.orders(d.date));
+      for (const it of d.items) delete it.fillUnknown;
+    } catch (err) {
+      d.log.push(`${hm} 체결 조회 실패: ${(err as Error).message}`);
+      for (const it of d.items) if (it.orderNo && ["placed", "partial"].includes(it.status)) it.fillUnknown = true;
+    }
   }
   const { buyFrom, buyBy } = sessionOn(d.market === "US" ? US_SESSION : krSession({ morning: "08:40", cutoff }), d.date);
   if (d.phase === "buying" && hm >= buyFrom) {
@@ -247,7 +255,7 @@ export function unfinishedItems(days: MorningDay[], label: string, market: Marke
     .sort((a, b) => b.date.localeCompare(a.date))[0];
   if (!last || last.phase === "stopped" || last.phase === "placed" || last.phase === "buying") return [];
   if (last.date < minusDays(today, 7)) return [];
-  return last.items.filter((it) => it.status !== "filled" && it.filledQty < it.planned && !/팔 주식이 없습니다/.test(it.error ?? ""))
+  return last.items.filter((it) => it.status !== "filled" && !it.fillUnknown && it.filledQty < it.planned && !/팔 주식이 없습니다/.test(it.error ?? ""))
     .map((it) => ({ ticker: it.ticker, side: it.side, qty: it.planned - it.filledQty, retry: it.retry ?? 0 }));
 }
 
