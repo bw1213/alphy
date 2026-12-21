@@ -25,10 +25,10 @@ interface DashState {
   points: Record<string, Snapshot[]>;
   flows: Record<string, Flow[]>;
   retFlows?: Record<string, Flow[]>;
-  kis: { view: KisView | null; plan: { label: string; budget: number; enabled: boolean; market: "KR" | "US" } | null; last: Last | null } | null;
+  kis: { view: KisView | null; plan: { label: string; enabled: boolean; market: "KR" | "US" } | null; last: Last | null } | null;
   kisId: string;
-  kisMore?: { id: string; name: string; broker?: string; view: KisView | null; plan: { label: string; budget: number; enabled: boolean; market: "KR" | "US" } | null; last: Last | null }[];
-  manual: { id: string; name: string; broker: string; cash: number; positions: ManualPosition[]; plan: { label: string; budget: number; enabled: boolean } | null; last: Last | null }[];
+  kisMore?: { id: string; name: string; broker?: string; view: KisView | null; plan: { label: string; enabled: boolean; market: "KR" | "US" } | null; last: Last | null }[];
+  manual: { id: string; name: string; broker: string; cash: number; positions: ManualPosition[]; plan: { label: string; enabled: boolean } | null; last: Last | null }[];
   trades: ManualTrade[];
   fills?: Fill[];
 }

@@ -138,7 +138,7 @@ export function cleanAccount(x: any, prev: ManualAccount | null, user: string, t
 }
 
 const samePlan = (a: AutoPlan, b: AutoPlan) =>
-  a.label === b.label && a.tickers.join(",") === b.tickers.join(",") && a.budget === b.budget && a.startDate === b.startDate && a.enabled === b.enabled
+  a.label === b.label && a.tickers.join(",") === b.tickers.join(",") && a.startDate === b.startDate && a.enabled === b.enabled
   && JSON.stringify(a.strategy ?? a.builtin) === JSON.stringify(b.strategy ?? b.builtin);
 
 export function accountValue(a: ManualAccount, price: (t: string) => number | undefined = () => undefined): number {

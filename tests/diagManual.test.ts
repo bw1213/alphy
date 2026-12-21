@@ -16,7 +16,7 @@ describe("manualReport", () => {
   it("계좌별 전략·기본 전략 id·종목을 보여 줌", () => {
     saveBuiltinStrategy({ name: "회전", builtin: "rotation", params: { topK: 2 }, tickers: ["SPY", "TLT"] }, env);
     const lib = loadStrategies(env);
-    const a = cleanAccount({ name: "토스", broker: "토스증권", cash: 1000, positions: [], plan: { strategy: "saved:회전", tickers: "", budget: 1_000_000, startDate: "2026-01-02" } }, null, "owner", "2026-01-02", lib);
+    const a = cleanAccount({ name: "토스", broker: "토스증권", cash: 1000, positions: [], plan: { strategy: "saved:회전", tickers: "", startDate: "2026-01-02" } }, null, "owner", "2026-01-02", lib);
     saveAccounts([a], "owner", env);
     const r = manualReport(env);
     expect(r.accounts).toHaveLength(1);

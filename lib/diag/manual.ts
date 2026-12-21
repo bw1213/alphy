@@ -29,7 +29,7 @@ export function manualReport(e: Env = process.env, logs = 3) {
             params: safeJson(s.params), rebalance: s.rebalance, stopLoss: s.stopLoss || null, takeProfit: s.takeProfit || null,
             universe: s.universe ?? null, updatedAt: s.updatedAt ?? null,
           } : null,
-          tickers: p.tickers, budget: p.budget, startDate: p.startDate, enabled: p.enabled, updatedAt: p.updatedAt,
+          tickers: p.tickers, startDate: p.startDate, enabled: p.enabled, updatedAt: p.updatedAt,
         } : null,
         evenings: (log[a.id] ?? []).slice(0, logs).map((r) => ({
           runDate: r.runDate, ranAt: r.ranAt, trigger: r.trigger, status: r.status, label: r.label, dataDate: r.dataDate ?? null,

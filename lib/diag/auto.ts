@@ -51,10 +51,10 @@ export async function autoReport(acct: string = KIS_ID, withRaw = false) {
   return {
     acct,
     accounts: [{ id: KIS_ID, name: "한국투자증권" }, ...extraKisAccounts(u.id).map((a) => ({ id: a.id, name: a.name, env: a.env }))],
-    plan: plan ? { label: plan.label, kind: planKind(plan), market: planMarket(plan), tickers: plan.tickers, budget: plan.budget, startDate: plan.startDate, enabled: plan.enabled, intraday: plan.intraday, updatedAt: plan.updatedAt } : null,
+    plan: plan ? { label: plan.label, kind: planKind(plan), market: planMarket(plan), tickers: plan.tickers, startDate: plan.startDate, enabled: plan.enabled, intraday: plan.intraday, updatedAt: plan.updatedAt } : null,
     env,
     scheduler: loadState().evening ?? null,
-    perf: perf ? { key: perf.key, base: perf.base ?? null, budget: perf.budget, points: perf.points.slice(-7), summary: summarize(perf) } : null,
+    perf: perf ? { key: perf.key, base: perf.base ?? null, points: perf.points.slice(-7), summary: summarize(perf) } : null,
     evenings: loadLog(u.id, process.env, acct).slice(0, 4).map((r) => ({ runDate: r.runDate, ranAt: r.ranAt, trigger: r.trigger, status: r.status, label: r.label, market: r.market, dataDate: r.dataDate,
       base: r.base, accountTotal: r.accountTotal, accountCash: r.accountCash, accountStock: r.accountStock, accountPnl: r.accountPnl, lossStop: r.lossStop ?? null,
       orders: r.orders.map((o) => ({ side: o.side, ticker: o.ticker, qty: o.qty, cur: o.curQty, target: o.targetQty })), warnings: r.warnings, error: r.error })),

@@ -23,7 +23,7 @@ export interface AccountSummary {
   /** auto: 앱이 증권사에 주문 / manual: 안내를 보고 직접 주문 */
   mode: "auto" | "manual";
   env?: "real" | "mock";
-  plan: { label: string; enabled: boolean; budget: number; markets: ("KR" | "US")[] } | null;
+  plan: { label: string; enabled: boolean; markets: ("KR" | "US")[] } | null;
   /** 마지막으로 기록한 평가액 (자동 매매 계좌는 마지막 잔고 조회) */
   total: number | null;
   /** 누적 수익률 % (기록이 이틀 이상일 때) */
@@ -35,7 +35,7 @@ export interface AccountSummary {
   href: string;
 }
 
-const planOf = (p: AutoPlan | null, markets: ("KR" | "US")[]) => (p ? { label: p.label, enabled: p.enabled, budget: p.budget, markets } : null);
+const planOf = (p: AutoPlan | null, markets: ("KR" | "US")[]) => (p ? { label: p.label, enabled: p.enabled, markets } : null);
 
 export function listAccounts(u: User, e: Env = process.env): AccountSummary[] {
   const h = loadHistory(u.id, e);

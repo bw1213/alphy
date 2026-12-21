@@ -21,11 +21,10 @@ import AccountList from "@/components/AccountList";
 import AccountReturn from "@/components/accounts/AccountReturn";
 import Ledger from "@/components/accounts/Ledger";
 import { marketOf, planMarkets } from "@/lib/auto/session";
-import NumberInput from "@/components/NumberInput";
 
 interface PlanView {
   label: string; kind: "builtin" | "cycle" | "builder" | "custom"; strategyName: string | null; builtin: string | null;
-  tickers: string[]; budget: number; startDate: string; enabled: boolean; intraday?: boolean; flows?: boolean; updatedAt: string;
+  tickers: string[]; startDate: string; enabled: boolean; intraday?: boolean; flows?: boolean; updatedAt: string;
 }
 interface AutoState {
   acct?: string; acctName?: string; broker?: string;
@@ -34,7 +33,7 @@ interface AutoState {
   lastMix?: { date: string; attempts: number; done: boolean } | null;
   limit: { realBudget: number; maxLoss: number }; account: "real" | "mock";
   times: { morning: string; cutoff: string }; days: MorningDay[]; intradayDays?: IntradayDay[]; market?: "KR" | "US"; markets?: ("KR" | "US")[]; mixTime?: string;
-  perf: { base: { date: string; total: number } | null; budget: number; env: "real" | "mock"; points: PerfPoint[]; summary: PerfSummary | null } | null;
+  perf: { base: { date: string; total: number } | null; env: "real" | "mock"; points: PerfPoint[]; summary: PerfSummary | null } | null;
   real: { confirmedAt: string | null; lock: string | null; mockDays: number; telegram: boolean };
   accountView?: KisView | null;
   calendar?: CalendarView;
@@ -52,10 +51,10 @@ const money = (m: "KR" | "US" | undefined, n: number) => (m === "US" ? `$${n.toF
 const signed = (n: number) => `${n >= 0 ? "+" : "-"}${won(Math.abs(n))}`;
 const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 
-function PerfChart({ points, budget }: { points: PerfPoint[]; budget: number }) {
+function PerfChart({ points, base }: { points: PerfPoint[]; base: number }) {
   if (points.length < 2) return null;
   const W = 640, H = 180, L = 44, R = 8, T = 8, B = 20;
-  const a = points.map((p) => (p.pnl == null ? null : (p.pnl / budget) * 100));
+  const a = points.map((p) => (p.pnl == null ? null : (p.pnl / base) * 100));
   const all = [...a.filter((x): x is number => x != null), 0];
   let lo = Math.min(...all), hi = Math.max(...all);
   if (hi - lo < 1) { hi += 0.5; lo -= 0.5; }
@@ -302,7 +301,7 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
   const [st, setSt] = useState<AutoState | null>(null);
   const [tg, setTg] = useState<TgState | null>(null);
   const [lib, setLib] = useState<SavedStrategy[]>([]);
-  const [form, setForm] = useState({ strategy: "", tickers: "", budget: "1000000", startDate: "", enabled: true, intraday: true, flows: true });
+  const [form, setForm] = useState({ strategy: "", tickers: "", startDate: "", enabled: true, intraday: true, flows: true });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -324,7 +323,7 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
     if (a) {
       setSt(a); setTime(a.eveningTime); setMt(a.times);
       const p: PlanView | null = a.plan;
-      if (p) setForm({ strategy: p.builtin ? `builtin:${p.builtin}` : `saved:${p.strategyName}`, tickers: p.tickers.join(", "), budget: String(p.budget), startDate: p.startDate, enabled: p.enabled, intraday: p.intraday !== false, flows: p.flows !== false });
+      if (p) setForm({ strategy: p.builtin ? `builtin:${p.builtin}` : `saved:${p.strategyName}`, tickers: p.tickers.join(", "), startDate: p.startDate, enabled: p.enabled, intraday: p.intraday !== false, flows: p.flows !== false });
       else setForm((f) => ({ ...f, startDate: f.startDate || a.today }));
     }
     if (t) setTg(t);
@@ -376,7 +375,6 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
               <p className="help" style={{ marginTop: 10 }}>한국·미국 섞은 운용<Info>미국 장이 끝난 뒤 한국 시간 아침 {st?.mixTime ?? "07:00"}에 계산하고, 한국 종목은 한국 장에, 미국 종목은 그날 밤 미국 장에 주문합니다. {st?.broker === "toss" ? "토스증권은 자동 환전이 없어 미국 주식을 사려면 달러 예수금이 있어야 합니다 (모자라면 그 매수는 다음 장으로 미뤄짐)." : "한국 주식을 판 돈으로 미국 주식을 바로 사려면 한국투자증권 통합증거금 신청이 필요합니다 (안 하면 그 매수는 다음 장으로 미뤄짐)."}</Info></p>
             )}
             <div className="row" style={{ marginTop: 10 }}>
-              <label className="f">운용 금액(원)<NumberInput min={100000} step={100000} value={form.budget} onChange={(v) => setForm({ ...form, budget: v })} /></label>
               <label className="f">운용 시작일<input type="date" value={form.startDate} max={st?.today} onChange={(e) => setForm({ ...form, startDate: e.target.value })} /></label>
             </div>
             
@@ -392,11 +390,11 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
               <Info>운용 시작일 뒤 이 계좌에 기록된 입금·출금(누적 수익률 카드의 입출금)을 전략에 쓰는 금액에 넣습니다. 입금하면 다음 리밸런싱 날 전략 비중대로 사고, 출금하면 그만큼 팝니다. 끄면 입출금은 전략 밖 돈으로 봅니다.</Info>
             </label>
             <div className="btns" style={{ marginTop: 12 }}>
-              <button className="primary" disabled={!!busy || !form.strategy} onClick={() => act("save", () => post("/api/auto", { acct, action: "save", ...form, budget: Number(form.budget) }), "저장했습니다. 보관함에서 전략을 고쳐도 여기서 다시 저장해야 운용에 반영됩니다.")}>{busy === "save" ? "저장 중…" : "저장"}</button>
+              <button className="primary" disabled={!!busy || !form.strategy} onClick={() => act("save", () => post("/api/auto", { acct, action: "save", ...form }), "저장했습니다. 보관함에서 전략을 고쳐도 여기서 다시 저장해야 운용에 반영됩니다.")}>{busy === "save" ? "저장 중…" : "저장"}</button>
               {st?.plan && <button disabled={!!busy} onClick={() => act("del", () => post("/api/auto", { acct, action: "delete" }), "운용 전략을 지웠습니다.")}>운용 그만두기</button>}
             </div>
             {st && <p className="help">주문 계좌: {st.account === "real" ? "실전" : "모의투자"} · 손실 한도 {st.limit.maxLoss ? `-${st.limit.maxLoss}%` : "없음"}{st.account === "real" ? ` · 실전 운용 금액 상한 ${st.limit.realBudget ? won(st.limit.realBudget) : "없음"}` : ""} (<a href="/settings">설정</a>)</p>}
-            {st?.plan && <p className="help">지금 운용: <b>{st.plan.label}</b> · {won(st.plan.budget)} · {st.plan.startDate}부터 · {st.plan.enabled ? "켜짐" : "꺼짐"} · 장중 매도 {st.plan.intraday !== false ? "켜짐" : "꺼짐"}</p>}
+            {st?.plan && <p className="help">지금 운용: <b>{st.plan.label}</b> · {st.plan.startDate}부터 · {st.plan.enabled ? "켜짐" : "꺼짐"} · 장중 매도 {st.plan.intraday !== false ? "켜짐" : "꺼짐"}</p>}
           </div>
 
           <div className="card">
@@ -533,10 +531,10 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
             {!st?.perf?.summary ? <p className="help">아직 기록이 없습니다.</p> : (
               <div style={{ display: "grid", gap: 10 }}>
                 <div className="kpis">
-                  <div className="kpi"><div className="k">실제 계좌 손익</div><div className="v">{st.perf.summary.pnl != null ? signed(st.perf.summary.pnl) : "기록 없음"}</div><div className="s">{st.perf.summary.pnlPct != null ? `운용 금액 대비 ${pct(st.perf.summary.pnlPct)}` : "계좌를 읽지 못했습니다"}</div></div>
+                  <div className="kpi"><div className="k">실제 계좌 손익</div><div className="v">{st.perf.summary.pnl != null ? signed(st.perf.summary.pnl) : "기록 없음"}</div><div className="s">{st.perf.summary.pnlPct != null ? `시작 평가액 대비 ${pct(st.perf.summary.pnlPct)}` : "계좌를 읽지 못했습니다"}</div></div>
                   <div className="kpi"><div className="k">기록</div><div className="v">{st.perf.summary.days}일</div><div className="s">{st.perf.env === "real" ? "실전" : "모의투자"}</div></div>
                 </div>
-                <PerfChart points={st.perf.points} budget={st.perf.budget} />
+                <PerfChart points={st.perf.points} base={st.perf.base?.total || 1} />
                 <details>
                   <summary style={{ cursor: "pointer", fontSize: 13 }}>날짜별 기록</summary>
                   <div className="tablewrap" style={{ marginTop: 6 }}><table>

@@ -56,7 +56,7 @@ export interface OrderLimit { perOrder: number; perDay: number }
 
 export const DEFAULT_ORDER_LIMIT: OrderLimit = { perOrder: 1_000_000, perDay: 5_000_000 };
 
-/** 자동 매매 한도 (사람마다). realBudget: 실전 계좌로 운용할 수 있는 최대 금액(원, 0 = 제한 없음), maxLoss: 운용 금액 대비 손실 %에 닿으면 자동 매매를 멈춤(0 = 안 멈춤) */
+/** 자동 매매 한도 (사람마다). realBudget: 실전 계좌로 운용할 수 있는 최대 금액(원, 0 = 제한 없음), maxLoss: 운용 시작 평가액 대비 손실 %에 닿으면 자동 매매를 멈춤(0 = 안 멈춤) */
 export interface AutoLimit { realBudget: number; maxLoss: number }
 
 export const DEFAULT_AUTO_LIMIT: AutoLimit = { realBudget: 1_000_000, maxLoss: 15 };

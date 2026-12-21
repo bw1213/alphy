@@ -33,7 +33,7 @@ function bars(end: string, n: number, px: number): Bar[] {
 }
 
 const half: SavedStrategy = { name: "반반", code: "return { '069500': 0.5, SPY: 0.5 }", params: "{}", rebalance: "D", stopLoss: "", takeProfit: "", warmup: 1 };
-const mixPlan = (over: Partial<AutoPlan> = {}): AutoPlan => ({ strategy: half, label: "반반", tickers: ["069500", "SPY"], budget: 10_000_000, startDate: "2026-11-16", enabled: true, updatedAt: "", ...over });
+const mixPlan = (over: Partial<AutoPlan> = {}): AutoPlan => ({ strategy: half, label: "반반", tickers: ["069500", "SPY"], startDate: "2026-11-16", enabled: true, updatedAt: "", ...over });
 
 describe("섞은 운용 구분", () => {
   it("종목 시장으로 운용 시장을 정함, 섞어도 저장됨", () => {
@@ -43,7 +43,7 @@ describe("섞은 운용 구분", () => {
     expect(isMixed({ tickers: ["SPY", "069500"] })).toBe(true);
     expect(reportMarkets({ market: "US" })).toEqual(["US"]);
     expect(reportMarkets({ markets: ["KR", "US"] })).toEqual(["KR", "US"]);
-    expect(cleanPlan({ strategy: "saved:반반", tickers: "SPY, 069500", budget: 1_000_000 }, "owner", "2026-11-17", [half]).tickers).toEqual(["SPY", "069500"]);
+    expect(cleanPlan({ strategy: "saved:반반", tickers: "SPY, 069500" }, "owner", "2026-11-17", [half]).tickers).toEqual(["SPY", "069500"]);
   });
 
   it("섞은 운용 계산은 한국 아침 07:00~22:00, 전날 두 시장이 다 쉬었으면 빼고, 실패하면 10분 뒤 3번까지", () => {
