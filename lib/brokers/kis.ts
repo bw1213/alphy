@@ -4,7 +4,7 @@ import { tradeCredentialsFor } from "../kis/access";
 import { credentialsFor, tradeEnv } from "../kis/config";
 import { kisEnvFor } from "../kis/userkeys";
 import { kisMarket } from "../kis/marketData";
-import { buyableCash, cancelOrder, listDayOrders } from "../kis/orders";
+import { buyableCash, cancelOrder, isPensionAccount, listDayOrders } from "../kis/orders";
 import { getBalance, krBuyLimit, placeOrder } from "../kis/trading";
 import { KIS_EXCHANGE } from "../kis/market";
 import { cancelUsOrder, getUsBalance, listUsOrders, ORDER_EXCHANGE, placeUsOrder, quoteExchange, usBuyableQty, usCash, usQuote, usTotalAsset, type OrderExchange } from "../kis/overseas";
@@ -102,6 +102,7 @@ async function read(u: User, e: Env, acct?: string): Promise<KisRaw | null> {
   const client = getClient(c);
   const kr = await getBalance(client);
   const out: KisRaw = { env: client.env, kr: { cash: kr.cash, total: kr.totalValue, holdings: kr.holdings } };
+  if (isPensionAccount(c.acntPrdtCd)) return out;
   try {
     const us = await getUsBalance(client);
     // 달러 예수금 (해외 매수가능금액의 주문 가능 외화). 한 번 실패하면 한 번 더 물어봄

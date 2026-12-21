@@ -173,3 +173,20 @@ describe("시작 실패 다시 하기", async () => {
     expect(startRetryDue(null, 600_000)).toBe(false);
   });
 });
+
+describe("퇴직연금 계좌는 전용 API", () => {
+  const client = (rec: { path: string; trId: string; query: any }[], body: any) =>
+    ({ env: "real", cred: { cano: "12345678", acntPrdtCd: "29" }, call: async (o: any) => { rec.push(o); return { body, trCont: "" }; } }) as any;
+  it("잔고·매수가능·주문 내역", async () => {
+    const { getBalance } = await import("@/lib/kis/trading");
+    const { buyableCash, listDayOrders } = await import("@/lib/kis/orders");
+    const rec: any[] = [];
+    const b = await getBalance(client(rec, { output1: [{ pdno: "423160", prdt_name: "KOFR", hldg_qty: "3", pchs_avg_pric: "100", prpr: "110", evlu_amt: "330", evlu_pfls_amt: "30", evlu_erng_rt: "10" }], output2: { dnca_tot_amt: "1000", scts_evlu_amt: "330", tot_evlu_amt: "1330" } }));
+    expect(b).toMatchObject({ cash: 1000, totalValue: 1330, holdings: [{ code: "423160", qty: 3, pnlRate: 10 }] });
+    expect(await buyableCash(client(rec, { output: { max_buy_amt: "5000", ord_psbl_cash: "6000" } }), "423160", 100)).toBe(5000);
+    const [o] = await listDayOrders(client(rec, { output: [{ odno: "1", pdno: "423160", sll_buy_dvsn_cd: "02", ord_qty: "2", tot_ccld_qty: "2", nccs_qty: "0", pchs_avg_pric: "105" }] }), "2026-12-22");
+    expect(o).toMatchObject({ filledQty: 2, openQty: 0, avgPrice: 105 });
+    expect(rec.map((r) => r.trId)).toEqual(["TTTC2208R", "TTTC0503R", "TTTC2201R"]);
+    expect(rec.every((r) => r.path.includes("/pension/"))).toBe(true);
+  });
+});
