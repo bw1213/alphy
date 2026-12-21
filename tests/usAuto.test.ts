@@ -22,7 +22,7 @@ describe("미국 시장 시계", () => {
     expect(planMarket({ tickers: ["069500"] })).toBe("KR");
     expect(planMarket({ tickers: [] })).toBe("KR");
     const lib = [{ name: "적립", code: "return lib.cycle(ctx, p)", params: "{}", rebalance: "D" as const, stopLoss: "", takeProfit: "", warmup: 1, cycle: defaultCycleSpec() }];
-    expect(cleanPlan({ strategy: "saved:적립", tickers: "AAPL, SPY", budget: 1_000_000 }, "owner", "2026-11-17", lib).tickers).toEqual(["AAPL", "SPY"]);
+    expect(cleanPlan({ strategy: "saved:적립", tickers: "AAPL, SPY" }, "owner", "2026-11-17", lib).tickers).toEqual(["AAPL", "SPY"]);
   });
 });
 
@@ -44,7 +44,7 @@ describe("해외 주문 API 형식", () => {
 });
 
 // ---------------- 자동 주문 ----------------
-const plan: AutoPlan = { builtin: "x", label: "미국 적립", tickers: ["AAPL"], budget: 3_000_000, startDate: "2026-11-01", enabled: true, updatedAt: "2026-11-10T00:00:00Z" };
+const plan: AutoPlan = { builtin: "x", label: "미국 적립", tickers: ["AAPL"], startDate: "2026-11-01", enabled: true, updatedAt: "2026-11-10T00:00:00Z" };
 const ny = (date: string, hm: string) => Date.parse(`${date}T${hm}:00-05:00`);
 const D = "2026-11-17";
 const report = (over: Partial<EveningReport> = {}): EveningReport => ({

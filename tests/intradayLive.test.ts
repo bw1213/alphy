@@ -7,7 +7,7 @@ import type { DayOrder } from "@/lib/kis/orders";
 
 const at = (date: string, hm: string) => Date.parse(`${date}T${hm}:00+09:00`);
 const TODAY = "2026-11-17";
-const plan: AutoPlan = { builtin: "momentum", label: "적립", tickers: ["A"], budget: 3_000_000, startDate: "2026-11-01", enabled: true, updatedAt: "2026-11-10T00:00:00Z" };
+const plan: AutoPlan = { builtin: "momentum", label: "적립", tickers: ["A"], startDate: "2026-11-01", enabled: true, updatedAt: "2026-11-10T00:00:00Z" };
 const lv = (kind: SellLevel["kind"], price: number, qty?: number, t = "A"): SellLevel =>
   ({ ticker: t, name: `N${t}`, price, close: 10_000, gap: 0, kind, label: `${kind} ${price}`, ...(qty ? { qty } : {}) });
 const report = (sellLevels: SellLevel[], over: Partial<EveningReport> = {}): EveningReport => ({

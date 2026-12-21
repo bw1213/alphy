@@ -70,7 +70,7 @@ export async function GET(req: Request) {
   let lock: string | null = null;
   if (account === "real") { try { checkTradeReady(user, process.env, acct); } catch (e) { lock = (e as Error).message; } }
   return NextResponse.json({
-    perf: perf ? { base: perf.base ?? null, budget: perf.budget, env: perf.env ?? account, points: perf.points.slice(-250), summary: summarize(perf) } : null,
+    perf: perf ? { base: perf.base ?? null, env: perf.env ?? account, points: perf.points.slice(-250), summary: summarize(perf) } : null,
     real: {
       confirmedAt: plan?.realConfirmedAt ?? null,
       lock,
@@ -126,8 +126,7 @@ export async function POST(req: Request) {
   try {
     switch (body?.action) {
       case "save": {
-        const real = tradeEnv(kisEnvFor(user, process.env, acct)) === "real" ? { cap: autoLimitFor(user.id).realBudget } : undefined;
-        const plan = keepRealConfirm(loadPlan(user.id, process.env, acct), cleanPlan(body, user.id, kst().date, loadStrategies(process.env, user.id), real));
+        const plan = keepRealConfirm(loadPlan(user.id, process.env, acct), cleanPlan(body, user.id, kst().date, loadStrategies(process.env, user.id)));
         savePlan(plan, user.id, process.env, acct);
         return NextResponse.json({ ok: true });
       }
@@ -182,12 +181,10 @@ export async function POST(req: Request) {
         if (!checkPassword(String(body.password ?? ""), process.env, user.id)) { recordFail(ip, Date.now(), user.id); return NextResponse.json({ error: "비밀번호가 틀렸습니다." }, { status: 401 }); }
         if (tradeEnv(kisEnvFor(user, process.env, acct)) !== "real") return NextResponse.json({ error: acct === KIS_ID ? "주문 계좌가 모의투자입니다. 먼저 설정에서 주문 대상을 실전으로 바꾸세요." : "이 계좌는 모의투자 계좌입니다." }, { status: 400 });
         checkTradeReady(user, process.env, acct); // 실전 잠금이 걸려 있으면 이유와 함께 오류
-        const cap = autoLimitFor(user.id).realBudget;
-        if (cap > 0 && plan.budget > cap) return NextResponse.json({ error: `운용 금액이 실전 운용 금액 상한(${cap.toLocaleString("ko-KR")}원)을 넘습니다.` }, { status: 400 });
         const at = new Date().toISOString();
         // updatedAt 은 그대로 두어 이미 한 계산을 다음 주문에 그대로 씀
         savePlan({ ...plan, realConfirmedAt: at }, user.id, process.env, acct);
-        await notify(user.id, `${tagFor(user, acct)}[알피] 실전 전환 · ${plan.label} (운용 ${plan.budget.toLocaleString("ko-KR")}원), 다음 거래일부터 주문`).catch(() => false);
+        await notify(user.id, `${tagFor(user, acct)}[알피] 실전 전환 · ${plan.label}, 다음 거래일부터 주문`).catch(() => false);
         return NextResponse.json({ ok: true, confirmedAt: at });
       }
       case "clear": {

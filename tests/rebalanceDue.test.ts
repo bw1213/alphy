@@ -51,7 +51,7 @@ describe("자동 매매 저녁 계산: 주기가 매일이 아닌 전략", () =>
   const load = async (_q: DataRequest): Promise<DataResponse> => ({ data, names: {}, benchmark: null, warnings: [] });
   // 매월 두 종목을 반반: 가격이 갈라져 매일 비중이 틀어짐 (한 달에 2%p 넘게)
   const monthly: SavedStrategy = { name: "반반", code: "return { '000001': 0.5, '000002': 0.5 }", params: "{}", rebalance: "M", stopLoss: "", takeProfit: "", warmup: 1 };
-  const plan: AutoPlan = { strategy: monthly, label: "반반", tickers: ["000001", "000002"], budget: 10_000_000, startDate: "2025-09-01", enabled: true, updatedAt: "" };
+  const plan: AutoPlan = { strategy: monthly, label: "반반", tickers: ["000001", "000002"], startDate: "2025-09-01", enabled: true, updatedAt: "" };
 
   it("월중에는 비중이 틀어져도 주문을 내지 않음", async () => {
     const r = await runEvening(plan, "manual", { load, now: Date.parse(`${today}T18:00:00+09:00`), env, user: "owner" });

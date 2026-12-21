@@ -38,13 +38,13 @@ const today = "2026-11-16";
 const rates = { commission: 0.015, sellTax: 0.2, usCommission: 0.25, usFx: 0.1 };
 
 const account = (over: Partial<ManualAccount> = {}): ManualAccount =>
-  cleanAccount({ name: "토스", broker: "토스증권", cash: 1_000_000, positions: [], plan: { strategy: "saved:적립", tickers: "069500", budget: 1_000_000, startDate: today }, ...over }, null, "owner", today, [cycleStrategy]);
+  cleanAccount({ name: "토스", broker: "토스증권", cash: 1_000_000, positions: [], plan: { strategy: "saved:적립", tickers: "069500", startDate: today }, ...over }, null, "owner", today, [cycleStrategy]);
 
 describe("수동 계좌 저장", () => {
   it("보유 종목을 합치고 0주는 뺌, 전략은 장중 매도 없이", () => {
     const a = cleanAccount({ name: " 토스 미국 ", broker: "토스증권", cash: "1,000,000", positions: [
       { ticker: "069500", qty: 10, avgPrice: 40000 }, { ticker: " 069500 ", qty: 10, avgPrice: 50000 }, { ticker: "005930", qty: 0, avgPrice: 1 },
-    ], plan: { strategy: "saved:적립", tickers: "069500, QQQ", budget: 2_000_000, startDate: "2030-01-01" } }, null, "owner", today, [cycleStrategy]);
+    ], plan: { strategy: "saved:적립", tickers: "069500, QQQ", startDate: "2030-01-01" } }, null, "owner", today, [cycleStrategy]);
     expect(a.name).toBe("토스 미국");
     expect(a.cash).toBe(1_000_000);
     expect(a.positions).toEqual([{ ticker: "069500", qty: 20, avgPrice: 45000 }]);
@@ -57,7 +57,7 @@ describe("수동 계좌 저장", () => {
   it("검사: 이름·수량·코드 전략 권한", () => {
     expect(() => cleanAccount({ name: "", cash: 0 }, null, "owner", today, [])).toThrow(/이름/);
     expect(() => cleanAccount({ name: "a", positions: [{ ticker: "069500", qty: 1.5, avgPrice: 1 }] }, null, "owner", today, [])).toThrow(/정수/);
-    expect(cleanAccount({ name: "a", plan: { strategy: "saved:내 코드", budget: 1_000_000 } }, null, "kim", today, [customStrategy]).plan?.label).toBe("내 코드");
+    expect(cleanAccount({ name: "a", plan: { strategy: "saved:내 코드" } }, null, "kim", today, [customStrategy]).plan?.label).toBe("내 코드");
     // 전략 없이 계좌만
     expect(cleanAccount({ name: "a", plan: { strategy: "" } }, null, "kim", today, []).plan).toBeNull();
   });
@@ -280,17 +280,17 @@ describe("증권사 목록·기준 다시 잡기", () => {
 
 it("보관함에서 지운 전략도 계좌를 고칠 때 그대로 이어 씀", () => {
   const a = account();
-  const b = cleanAccount({ name: "토스", cash: 2_000_000, plan: { strategy: "saved:적립", tickers: "069500", budget: 1_000_000, startDate: today } }, a, "owner", today, []);
+  const b = cleanAccount({ name: "토스", cash: 2_000_000, plan: { strategy: "saved:적립", tickers: "069500", startDate: today } }, a, "owner", today, []);
   expect(b.plan?.strategy?.name).toBe("적립");
   expect(b.cash).toBe(2_000_000);
-  expect(() => cleanAccount({ name: "x", plan: { strategy: "saved:적립", tickers: "069500", budget: 1_000_000 } }, null, "owner", today, [])).toThrow(/보관함에 없습니다/);
+  expect(() => cleanAccount({ name: "x", plan: { strategy: "saved:적립", tickers: "069500" } }, null, "owner", today, [])).toThrow(/보관함에 없습니다/);
 });
 
 describe("수동 계좌: 이미 있는 보유와 예수금", () => {
   const allIn: SavedStrategy = { name: "전부", code: "return { '069500': 1 }", params: "{}", rebalance: "D", stopLoss: "", takeProfit: "", warmup: 1 };
   const data = { "069500": bars(today, 300, () => 40_000) };
   const acct = (others?: "sell" | "keep") => cleanAccount({ name: "연금저축", cash: 100_000, others, positions: [{ ticker: "005930", name: "삼성전자", qty: 20, avgPrice: 70_000 }],
-    plan: { strategy: "saved:전부", tickers: "069500", budget: 1_500_000, startDate: "2026-11-02" } }, null, "owner", today, [allIn]);
+    plan: { strategy: "saved:전부", tickers: "069500", startDate: "2026-11-02" } }, null, "owner", today, [allIn]);
 
   it("전략 밖 보유는 팔아서 쓰고, 수량은 계좌 평가액 기준, 매수는 돈 안에서", async () => {
     const r = (await runManual(acct(), "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner" }))!;
@@ -312,7 +312,7 @@ describe("수동 계좌: 이미 있는 보유와 예수금", () => {
   });
 
   it("돈이 모자라면 매수 수량을 줄임", async () => {
-    const a = cleanAccount({ name: "x", cash: 200_000, plan: { strategy: "saved:전부", tickers: "069500", budget: 1_000_000, startDate: "2026-11-02" } }, null, "owner", today, [allIn]);
+    const a = cleanAccount({ name: "x", cash: 200_000, plan: { strategy: "saved:전부", tickers: "069500", startDate: "2026-11-02" } }, null, "owner", today, [allIn]);
     // 기록한 평가액은 20만 원뿐 → 4주 (예전에는 운용 금액 100만 원 기준 25주를 안내)
     const r = (await runManual(a, "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner" }))!;
     expect(r.orders[0]).toMatchObject({ side: "buy", qty: 4 });
@@ -323,7 +323,7 @@ describe("수동 계좌: 목표 보유 기준", () => {
   it("신호가 없는 날은 사고팔 일 없음 (리밸런싱 날에만 실제 평가액 × 비중)", async () => {
     const data = { "069500": bars(today, 300, () => 40_000) };
     const a = cleanAccount({ name: "x", cash: 600_000, positions: [{ ticker: "069500", qty: 10, avgPrice: 40_000 }],
-      plan: { strategy: "saved:적립", tickers: "069500", budget: 1_000_000, startDate: "2026-11-02" } }, null, "owner", today, [cycleStrategy]);
+      plan: { strategy: "saved:적립", tickers: "069500", startDate: "2026-11-02" } }, null, "owner", today, [cycleStrategy]);
     const r = (await runManual(a, "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner" }))!;
     expect(r.status).toBe("ok");
     expect(r.orders).toHaveLength(0);

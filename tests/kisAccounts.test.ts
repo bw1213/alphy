@@ -89,7 +89,7 @@ describe("계좌별 자격 증명·파일", () => {
   });
   it("운용·주문 기록은 계좌마다 다른 파일", () => {
     setup();
-    const plan = { label: "P", tickers: ["069500"], budget: 1_000_000, startDate: "2026-11-01", enabled: true, updatedAt: "x", builtin: "buyhold" } as AutoPlan;
+    const plan = { label: "P", tickers: ["069500"], startDate: "2026-11-01", enabled: true, updatedAt: "x", builtin: "buyhold" } as AutoPlan;
     savePlan(plan, "owner", env, "kis-aaaa11");
     expect(loadPlan("owner", env)).toBeNull();
     expect(loadPlan("owner", env, "kis-aaaa11")?.label).toBe("P");

@@ -18,7 +18,7 @@ import AccountReturn from "@/components/accounts/AccountReturn";
 import Ledger from "@/components/accounts/Ledger";
 import NumberInput from "@/components/NumberInput";
 
-interface PlanView { label: string; kind: string; strategyName: string | null; builtin: string | null; tickers: string[]; budget: number; startDate: string; enabled: boolean; updatedAt: string }
+interface PlanView { label: string; kind: string; strategyName: string | null; builtin: string | null; tickers: string[]; startDate: string; enabled: boolean; updatedAt: string }
 interface AccountView { id: string; name: string; broker: string; cash: number; others?: "sell" | "keep"; positions: ManualPosition[]; plan: PlanView | null; log: EveningReport[]; updatedAt: string }
 interface ManualState { accounts: AccountView[]; prices: PriceBook | null; trades: ManualTrade[]; brokers: string[]; rates: FeeRates; today: string }
 
@@ -28,15 +28,15 @@ const post = (body: unknown) => fetchJob("/api/manual", { method: "POST", header
 interface PosRow { ticker: string; name: string; qty: string; avgPrice: string }
 interface Form {
   id: string; name: string; broker: string; cash: string; positions: PosRow[];
-  strategy: string; tickers: string; budget: string; startDate: string; enabled: boolean; others: "sell" | "keep";
+  strategy: string; tickers: string; startDate: string; enabled: boolean; others: "sell" | "keep";
 }
-const emptyForm = (today: string): Form => ({ id: "", name: "", broker: "토스증권", cash: "0", positions: [], strategy: "", tickers: "", budget: "", startDate: today, enabled: true, others: "sell" });
+const emptyForm = (today: string): Form => ({ id: "", name: "", broker: "토스증권", cash: "0", positions: [], strategy: "", tickers: "", startDate: today, enabled: true, others: "sell" });
 
 const formOf = (a: AccountView, today: string): Form => ({
   id: a.id, name: a.name, broker: a.broker, cash: String(a.cash),
   positions: a.positions.map((p) => ({ ticker: p.ticker, name: p.name ?? "", qty: String(p.qty), avgPrice: String(Math.round(p.avgPrice * 100) / 100) })),
   strategy: a.plan ? (a.plan.builtin ? `builtin:${a.plan.builtin}` : `saved:${a.plan.strategyName}`) : "",
-  tickers: a.plan?.tickers.join(", ") ?? "", budget: a.plan ? String(a.plan.budget) : "", startDate: a.plan?.startDate ?? today, enabled: a.plan?.enabled ?? true, others: a.others ?? "sell",
+  tickers: a.plan?.tickers.join(", ") ?? "", startDate: a.plan?.startDate ?? today, enabled: a.plan?.enabled ?? true, others: a.others ?? "sell",
 });
 
 interface TradeForm { /** 고치는 기록 id (새 기록이면 없음) */ id?: string; ticker: string; name: string; side: "buy" | "sell"; qty: string; price: string; fee: string; date: string }
@@ -190,7 +190,7 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
       account: {
         id: form.id || undefined, name: form.name, broker: form.broker, cash: form.cash, others: form.others,
         positions: form.positions.filter((p) => p.ticker.trim()).map((p) => ({ ticker: p.ticker, name: p.name, qty: p.qty, avgPrice: p.avgPrice })),
-        plan: form.strategy ? { strategy: form.strategy, tickers: form.tickers, budget: Number(form.budget || 0), startDate: form.startDate, enabled: form.enabled } : null,
+        plan: form.strategy ? { strategy: form.strategy, tickers: form.tickers, startDate: form.startDate, enabled: form.enabled } : null,
       },
     });
     if (r?.id) setSel(r.id);
@@ -294,9 +294,6 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
                   </div>
                   </>)}
                   <div className="row" style={{ marginTop: 10 }}>
-                    <label className="f"><span>운용 금액(원)<Info>보통 계좌 평가액(흐린 값)을 넣습니다.</Info></span><NumberInput min={100000} step={100000} value={form.budget}
-                      placeholder={String(Math.round(Number(form.cash || 0) + form.positions.reduce((s, p) => s + Number(p.qty || 0) * (price(p.ticker) ?? Number(p.avgPrice || 0)), 0)))}
-                      onChange={(v) => setForm({ ...form, budget: v })} /></label>
                     <label className="f">운용 시작일<input type="date" value={form.startDate} max={st?.today} onChange={(e) => setForm({ ...form, startDate: e.target.value })} /></label>
                   </div>
                   <label className="f" style={{ marginTop: 10 }}><span>전략에 없는 보유 종목<Info>사고팔 수량은 이 계좌의 지금 평가액에 전략 비중을 곱해 정하고, 매수는 예수금과 매도 대금 안에서만 안내합니다.</Info></span>
@@ -311,7 +308,7 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
                 </>
               )}
               <div className="btns" style={{ marginTop: 12 }}>
-                <button className="primary" disabled={!!busy || !form.name.trim() || (!!form.strategy && !form.budget)} onClick={saveForm}>{busy === "save" ? "저장 중…" : "저장"}</button>
+                <button className="primary" disabled={!!busy || !form.name.trim()} onClick={saveForm}>{busy === "save" ? "저장 중…" : "저장"}</button>
                 <button disabled={!!busy} onClick={() => setForm(null)}>닫기</button>
                 {form.id && (!delAsk ? <button disabled={!!busy} onClick={() => setDelAsk(true)}>계좌 지우기</button> : (
                   <button className="primary" disabled={!!busy} onClick={() => act("del", () => post({ action: "delete", id: form.id }), "계좌를 지웠습니다.").then(() => { setForm(null); setDelAsk(false); })}>정말 지우기 (기록도 사라짐)</button>
@@ -337,7 +334,7 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
                   <div className="kpi"><div className="k">보유 평가 손익</div>
                     <div className="v" style={{ color: known.length ? tone(pnlSum) : undefined }}>{known.length ? sign(pnlSum) : "–"}</div>
                     <div className="s">{known.length ? `수익률 ${rate(costSum > 0 ? (pnlSum / costSum) * 100 : 0)} · 매입 ${won(costSum)}` : acc.positions.length ? "시세를 받으면 표시" : "보유 종목 없음"}</div></div>
-                  <div className="kpi"><div className="k">전략</div><div className="v" style={{ fontSize: 15 }}>{acc.plan ? acc.plan.label : "없음"}</div><div className="s">{acc.plan ? `운용 금액 ${won(acc.plan.budget)} · ${acc.plan.startDate}부터 · ${acc.plan.enabled ? "켜짐" : "꺼짐"}` : "고치기에서 전략을 정하면 매일 안내"}</div></div>
+                  <div className="kpi"><div className="k">전략</div><div className="v" style={{ fontSize: 15 }}>{acc.plan ? acc.plan.label : "없음"}</div><div className="s">{acc.plan ? `${acc.plan.startDate}부터 · ${acc.plan.enabled ? "켜짐" : "꺼짐"}` : "고치기에서 전략을 정하면 매일 안내"}</div></div>
                 </div>
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
                   <button disabled={!!busy} onClick={() => act("prices", refreshPrices)}>{busy === "prices" ? "시세 받는 중…" : "시세 새로 받기"}</button>

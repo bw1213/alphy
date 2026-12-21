@@ -12,7 +12,6 @@ export interface AutoPlan {
   builtin?: string;
   label: string;
   tickers: string[];
-  budget: number;
   startDate: string;
   enabled: boolean;
   intraday?: boolean;
@@ -24,7 +23,7 @@ export interface AutoPlan {
 
 export function keepRealConfirm(prev: AutoPlan | null, next: AutoPlan): AutoPlan {
   if (!prev?.realConfirmedAt) return next;
-  const same = prev.label === next.label && prev.tickers.join(",") === next.tickers.join(",") && next.budget <= prev.budget
+  const same = prev.label === next.label && prev.tickers.join(",") === next.tickers.join(",")
     && JSON.stringify(prev.strategy ?? prev.builtin) === JSON.stringify(next.strategy ?? next.builtin);
   return same ? { ...next, realConfirmedAt: prev.realConfirmedAt } : next;
 }
@@ -41,7 +40,7 @@ export type StrategyKind = "builtin" | "cycle" | "builder" | "custom";
 export const planKind = (p: Pick<AutoPlan, "strategy" | "builtin">): StrategyKind =>
   !p.strategy ? "builtin" : p.strategy.cycle ? "cycle" : p.strategy.builder ? "builder" : "custom";
 
-export function cleanPlan(x: any, user: string, today: string, lib: SavedStrategy[], real?: { cap: number }): AutoPlan {
+export function cleanPlan(x: any, user: string, today: string, lib: SavedStrategy[]): AutoPlan {
   const key = String(x?.strategy ?? "").trim();
   if (!key) throw new Error("운용할 전략을 고르세요.");
   let strategy: SavedStrategy | undefined, builtin: string | undefined, label: string;
@@ -60,16 +59,11 @@ export function cleanPlan(x: any, user: string, today: string, lib: SavedStrateg
   const raw = own ?? (Array.isArray(x?.tickers) ? x.tickers.map(String) : String(x?.tickers ?? "").split(/[\s,]+/));
   const tickers = [...new Set(raw.map(normalizeTicker).filter(Boolean))].slice(0, 20) as string[];
   if (strategy?.cycle && !tickers.length) throw new Error("적립·분할 매도 전략은 대상 종목을 넣어야 합니다 (예: 069500).");
-  const budget = Math.round(Number(x?.budget));
-  if (!(budget >= 100_000) || budget > 10_000_000_000) throw new Error("운용 금액은 10만 원 이상으로 넣으세요.");
-  if (real && real.cap > 0 && budget > real.cap) {
-    throw new Error(`주문 계좌가 실전이라 운용 금액은 ${real.cap.toLocaleString("ko-KR")}원(설정의 실전 운용 금액 상한)까지입니다. 설정 화면에서 상한을 바꾸거나 금액을 줄이세요.`);
-  }
   let startDate = String(x?.startDate ?? "").trim();
   if (!ISO.test(startDate)) startDate = today;
   if (startDate > today) startDate = today;
   const intraday = typeof strategy?.intraday === "boolean" ? strategy.intraday : x?.intraday !== false;
-  return { strategy, builtin, label, tickers, budget, startDate, enabled: x?.enabled !== false, intraday, flows: x?.flows !== false, updatedAt: new Date().toISOString() };
+  return { strategy, builtin, label, tickers, startDate, enabled: x?.enabled !== false, intraday, flows: x?.flows !== false, updatedAt: new Date().toISOString() };
 }
 
 export function strategyTickers(s: SavedStrategy): string[] | null {

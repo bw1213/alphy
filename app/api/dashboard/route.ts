@@ -39,19 +39,19 @@ export async function GET(req: Request) {
     starts: h.starts ?? {},
     events: h.events ?? {},
     pending: h.pending ?? {},
-    kis: hasKisAccount(user) ? { view: h.kis ?? null, plan: plan ? { label: plan.label, budget: plan.budget, enabled: plan.enabled, market: planMarket(plan) } : null, last: pick(autoLast) } : null,
+    kis: hasKisAccount(user) ? { view: h.kis ?? null, plan: plan ? { label: plan.label, enabled: plan.enabled, market: planMarket(plan) } : null, last: pick(autoLast) } : null,
     kisId: KIS_ID,
     kisMore: extraKisAccounts(user.id).filter((a) => hasKisAccount(user, process.env, a.id)).map((a) => {
       const p = loadPlan(user.id, process.env, a.id);
       return {
         id: a.id, name: a.name, broker: brokerOf(a.id).label, view: kisViewIn(h, a.id),
-        plan: p ? { label: p.label, budget: p.budget, enabled: p.enabled, market: planMarket(p) } : null,
+        plan: p ? { label: p.label, enabled: p.enabled, market: planMarket(p) } : null,
         last: pick(p ? loadLog(user.id, process.env, a.id).find((r) => r.status === "ok") : null),
       };
     }),
     manual: loadAccounts(user.id).map((a) => ({
       id: a.id, name: a.name, broker: a.broker, cash: a.cash, positions: a.positions,
-      plan: a.plan ? { label: a.plan.label, budget: a.plan.budget, enabled: a.plan.enabled } : null,
+      plan: a.plan ? { label: a.plan.label, enabled: a.plan.enabled } : null,
       last: pick((logs[a.id] ?? []).find((r) => r.status === "ok")),
     })),
     trades: loadTrades(user.id).slice(0, 30),

@@ -123,7 +123,7 @@ describe("계좌 목록 하나", () => {
 describe("자동 매매 손익에서 입출금 빼기", () => {
   it("기준일 뒤 입출금만 손익에서 뺌", async () => {
     const { addPoint, flowsAfter } = await import("@/lib/auto/perf");
-    let f = addPoint({ key: "k", budget: 1000, points: [] }, { date: "2026-11-16", total: 1000 });
+    let f = addPoint({ key: "k", points: [] }, { date: "2026-11-16", total: 1000 });
     const flow = flowsAfter(f.base, [{ date: "2026-11-16", amount: 50 }, { date: "2026-11-18", amount: 500 }]);
     expect(flow).toBe(500);
     f = addPoint(f, { date: "2026-11-19", total: 1600, flow });

@@ -77,7 +77,6 @@ export function kisReaders(u: User, e: Env = process.env): Record<string, () => 
 
 const limitsFor = (u: User, e: Env, acct: string): MorningLimits => ({
   orderLimit: orderLimitFor(u.id, e),
-  realCap: autoLimitFor(u.id, e).realBudget,
   usedToday: () => usedToday(e, Date.now(), u.id, acct),
   addUsage: (a) => { addUsage(a, e, Date.now(), u.id, acct); },
 });
@@ -274,7 +273,7 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
   const limit = autoLimitFor(u.id, e);
   const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: limit.maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished,
     cap: perf.env === "real" ? limit.realBudget : undefined,
-    extra: perf.base ? perf.base.total - plan.budget + (flowsOn(plan) ? 0 : flow) : undefined });
+    startTotal: perf.base?.total, extra: perf.base && !flowsOn(plan) ? flow : undefined });
   appendLog(r, u.id, e, acct);
   if (seen) { try { saveHistory(storeKisView(loadHistory(u.id, e), acct, seen), u.id, e); } catch { } }
   if (r.status === "ok" && r.accountTotal != null) {

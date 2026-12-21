@@ -78,8 +78,8 @@ describe("시간·예약", () => {
 describe("운용 전략 저장", () => {
   const today = "2026-11-16";
   it("보관함 전략을 복사해 저장, 적립 전략은 종목 필요", () => {
-    expect(() => cleanPlan({ strategy: "saved:적립", budget: 1_000_000 }, "owner", today, [cycleStrategy])).toThrow(/대상 종목/);
-    const p = cleanPlan({ strategy: "saved:적립", tickers: "069500, 069500", budget: 1_000_000, startDate: "2030-01-01" }, "owner", today, [cycleStrategy]);
+    expect(() => cleanPlan({ strategy: "saved:적립" }, "owner", today, [cycleStrategy])).toThrow(/대상 종목/);
+    const p = cleanPlan({ strategy: "saved:적립", tickers: "069500, 069500", startDate: "2030-01-01" }, "owner", today, [cycleStrategy]);
     expect(p.tickers).toEqual(["069500"]);
     expect(p.startDate).toBe(today); // 미래 날짜는 오늘로
     expect(p.strategy?.cycle).toBeTruthy();
@@ -88,20 +88,21 @@ describe("운용 전략 저장", () => {
   });
 
   it("직접 작성한 코드 전략은 누구나 (서버에선 격리 실행)", () => {
-    expect(cleanPlan({ strategy: "saved:내 코드", budget: 1_000_000 }, "mom", today, [customStrategy]).label).toBe("내 코드");
-    expect(cleanPlan({ strategy: "saved:내 코드", budget: 1_000_000 }, "owner", today, [customStrategy]).label).toBe("내 코드");
+    expect(cleanPlan({ strategy: "saved:내 코드" }, "mom", today, [customStrategy]).label).toBe("내 코드");
+    expect(cleanPlan({ strategy: "saved:내 코드" }, "owner", today, [customStrategy]).label).toBe("내 코드");
   });
 
-  it("기본 전략, 금액 검사", () => {
-    expect(cleanPlan({ strategy: "builtin:momentum", budget: 5_000_000 }, "mom", today, []).builtin).toBe("momentum");
-    expect(() => cleanPlan({ strategy: "builtin:momentum", budget: 1000 }, "mom", today, [])).toThrow(/10만 원/);
+  it("기본 전략, 운용 금액은 저장하지 않음", () => {
+    const p = cleanPlan({ strategy: "builtin:momentum", budget: 5_000_000 }, "mom", today, []);
+    expect(p.builtin).toBe("momentum");
+    expect(p).not.toHaveProperty("budget");
   });
 });
 
 describe("저녁 계산: 목표 보유에 맞춰 매매", () => {
   const today = "2026-11-18";
   const monthly: SavedStrategy = { name: "월 전부", code: "return { '069500': 1 };", params: "{}", rebalance: "M", stopLoss: "", takeProfit: "", warmup: 1 };
-  const plan = (start: string): AutoPlan => ({ strategy: monthly, label: "월 전부", tickers: ["069500"], budget: 1_000_000, startDate: start, enabled: true, updatedAt: "", intraday: false });
+  const plan = (start: string): AutoPlan => ({ strategy: monthly, label: "월 전부", tickers: ["069500"], startDate: start, enabled: true, updatedAt: "", intraday: false });
   const data = { "069500": bars(today, 300, () => 40_000) };
   const held = (qty: number, cash = 1_000_000 - qty * 40_000) => async () => ({ env: "mock" as const, cash, holdings: qty ? [{ code: "069500", name: "KODEX 200", qty, avgPrice: 40_000, price: 40_000, value: qty * 40_000, pnl: 0, pnlRate: 0 }] : [] });
   const run = (p: AutoPlan, h: ReturnType<typeof held>) => runEvening(p, "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner", holdings: h });
@@ -114,15 +115,16 @@ describe("저녁 계산: 목표 보유에 맞춰 매매", () => {
   it("리밸런싱 날엔 실제 보유가 목표보다 적으면 모자란 만큼, 많으면 넘치는 만큼, 사이 날엔 그대로", async () => {
     const r = await run(plan(today), held(10));
     expect(r.orders).toEqual([expect.objectContaining({ ticker: "069500", side: "buy", qty: 15, curQty: 10, targetQty: 25 })]);
-    const over = await run(plan(today), held(30, 0));
-    expect(over.orders).toEqual([expect.objectContaining({ side: "sell", qty: 5 })]);
+    const half = { ...plan(today), strategy: { ...monthly, code: "return { '069500': 0.5 };" } };
+    const over = await run(half, held(25, 0));
+    expect(over.orders).toEqual([expect.objectContaining({ side: "sell", qty: 13 })]);
     const same = await run(plan(today), held(25));
     expect(same.orders).toHaveLength(0);
     expect(same.kept).toBe(true);
     const between = await run(plan("2026-11-12"), held(10));
     expect(between.orders).toHaveLength(0);
     // 차이가 평가액의 2%보다 작으면 넘어감 (백테스트와 같은 기준)
-    const big = { ...plan(today), budget: 10_000_000 };
+    const big = { ...plan(today) };
     const small = await run(big, held(246, 10_000_000 - 246 * 40_000));
     expect(small.orders).toHaveLength(0);
     const gap = await run(big, held(244, 10_000_000 - 244 * 40_000));
@@ -132,7 +134,7 @@ describe("저녁 계산: 목표 보유에 맞춰 매매", () => {
 
 describe("저녁 계산", () => {
   const today = "2026-11-16";
-  const plan = (start: string): AutoPlan => ({ strategy: cycleStrategy, label: "적립", tickers: ["069500"], budget: 1_000_000, startDate: start, enabled: true, updatedAt: "" });
+  const plan = (start: string): AutoPlan => ({ strategy: cycleStrategy, label: "적립", tickers: ["069500"], startDate: start, enabled: true, updatedAt: "" });
 
   it("첫날: 적립 매수 주문을 내일 아침 목록으로", async () => {
     const data = { "069500": bars(today, 300, () => 40_000) };
@@ -174,7 +176,7 @@ describe("저녁 계산", () => {
     // 월요일 저녁(한국): 마지막 미국 시세는 금요일
     const data = { AAPL: bars("2026-11-13", 300, () => 280_000) };
     const usLoad = async (): Promise<DataResponse> => ({ data, names: { AAPL: "애플" }, benchmark: null, warnings: [], fx: [{ date: "2026-11-13", close: 1400 }] });
-    const usPlan: AutoPlan = { ...plan(today), tickers: ["AAPL"], budget: 10_000_000 };
+    const usPlan: AutoPlan = { ...plan(today), tickers: ["AAPL"] };
     const r = await runEvening(usPlan, "schedule", { load: usLoad, now: at(today, "18:00"), env, user: "owner", holdings: cashOnly(10_000_000) });
     expect(r).toMatchObject({ status: "ok", market: "US", fx: 1400, dataDate: "2026-11-13" });
     expect(r.orders[0]).toMatchObject({ ticker: "AAPL", side: "buy" });
@@ -238,7 +240,7 @@ describe("자동 매매 평가액: 실제 계좌와 전략 계산 구분", () =>
   const today = "2026-11-16";
   it("계좌 평가액(예수금·주식)을 먼저, 전략 계산값은 가상으로 표시. 평가 메모는 경고로", async () => {
     const data = { "069500": bars(today, 300, () => 40_000) };
-    const plan: AutoPlan = { strategy: cycleStrategy, label: "적립", tickers: ["069500"], budget: 1_000_000, startDate: "2026-10-26", enabled: true, updatedAt: "" };
+    const plan: AutoPlan = { strategy: cycleStrategy, label: "적립", tickers: ["069500"], startDate: "2026-10-26", enabled: true, updatedAt: "" };
     const holdings = async () => ({ env: "mock" as const, holdings: [], total: 12_345_000, cash: 2_345_000, stock: 10_000_000, note: "미국 잔고를 읽지 못했습니다" });
     const r = await runEvening(plan, "schedule", { load: loader(data), now: at(today, "18:00"), env, user: "owner", holdings, accountBase: 12_000_000 });
     expect(r.accountTotal).toBe(12_345_000);
@@ -252,19 +254,26 @@ describe("자동 매매 평가액: 실제 계좌와 전략 계산 구분", () =>
 
 describe("계정별 자동 매매 한도", () => {
   const today = "2026-11-16";
-  it("실전 계좌면 운용 금액이 상한을 넘을 수 없음 (0 = 제한 없음)", () => {
-    expect(() => cleanPlan({ strategy: "builtin:momentum", budget: 3_000_000 }, "mom", today, [], { cap: 1_000_000 })).toThrow(/실전 운용 금액 상한/);
-    expect(cleanPlan({ strategy: "builtin:momentum", budget: 1_000_000 }, "mom", today, [], { cap: 1_000_000 }).budget).toBe(1_000_000);
-    expect(cleanPlan({ strategy: "builtin:momentum", budget: 9_000_000 }, "mom", today, [], { cap: 0 }).budget).toBe(9_000_000);
-    expect(cleanPlan({ strategy: "builtin:momentum", budget: 9_000_000 }, "mom", today, []).budget).toBe(9_000_000); // 모의투자
+  it("실전 계좌면 실전 운용 금액 상한과 그동안의 수익까지만 운용 (0 = 제한 없음)", async () => {
+    const monthly: SavedStrategy = { name: "월 전부", code: "return { '069500': 1 };", params: "{}", rebalance: "M", stopLoss: "", takeProfit: "", warmup: 1 };
+    const plan: AutoPlan = { strategy: monthly, label: "월 전부", tickers: ["069500"], startDate: today, enabled: true, updatedAt: "", intraday: false };
+    const data = { "069500": bars(today, 300, () => 40_000) };
+    const acct = (total: number) => async () => ({ env: "real" as const, holdings: [], total, cash: total, stock: 0 });
+    const go = (cap: number | undefined, accountBase?: number) => runEvening(plan, "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner", holdings: acct(5_000_000), cap, accountBase });
+    const capped = await go(1_000_000);
+    expect(capped.base).toBe(1_000_000);
+    expect(capped.orders[0]).toMatchObject({ side: "buy", qty: 25 });
+    expect(capped.warnings.some((w) => w.includes("실전 운용 금액 상한"))).toBe(true);
+    expect((await go(1_000_000, 4_800_000)).base).toBe(1_200_000);
+    expect((await go(0)).base).toBe(5_000_000);
   });
 
   it("손실 한도에 닿으면 멈춤 표시와 알림 문구", async () => {
     const data = { "069500": bars(today, 300, () => 40_000) };
-    const plan: AutoPlan = { strategy: cycleStrategy, label: "적립", tickers: ["069500"], budget: 1_000_000, startDate: "2026-10-26", enabled: true, updatedAt: "" };
+    const plan: AutoPlan = { strategy: cycleStrategy, label: "적립", tickers: ["069500"], startDate: "2026-10-26", enabled: true, updatedAt: "" };
     const acct = (total: number) => async () => ({ env: "mock" as const, holdings: [], total, cash: total, stock: 0 });
-    const r3 = await runEvening(plan, "schedule", { load: loader(data), now: at(today, "18:00"), env, user: "owner", maxLoss: 10, holdings: acct(9_850_000), accountBase: 10_000_000 });
-    expect(r3.accountPnl).toBe(-150_000);
+    const r3 = await runEvening(plan, "schedule", { load: loader(data), now: at(today, "18:00"), env, user: "owner", maxLoss: 10, holdings: acct(8_500_000), accountBase: 10_000_000 });
+    expect(r3.accountPnl).toBe(-1_500_000);
     expect(r3.lossStop).toMatchObject({ limit: 10 });
     expect(r3.lossStop!.loss).toBeCloseTo(15);
     expect(formatReport(r3)).toContain("손실 한도 도달");
@@ -311,7 +320,7 @@ describe("지난 기록 지우기", () => {
 describe("저녁 계산: 계좌 입출금 반영", () => {
   const today = "2026-11-18";
   const monthly: SavedStrategy = { name: "월 전부", code: "return { '069500': 1 };", params: "{}", rebalance: "M", stopLoss: "", takeProfit: "", warmup: 1 };
-  const plan: AutoPlan = { strategy: monthly, label: "월 전부", tickers: ["069500"], budget: 1_000_000, startDate: "2026-11-12", enabled: true, updatedAt: "", intraday: false };
+  const plan: AutoPlan = { strategy: monthly, label: "월 전부", tickers: ["069500"], startDate: "2026-11-12", enabled: true, updatedAt: "", intraday: false };
   const data = { "069500": bars(today, 300, () => 40_000) };
   const held = (qty: number) => async () => ({ env: "mock" as const, holdings: [{ code: "069500", name: "KODEX 200", qty, avgPrice: 40_000, price: 40_000, value: qty * 40_000, pnl: 0, pnlRate: 0 }] });
   const run = (deps: object) => runEvening(plan, "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner", holdings: held(24), ...deps });
@@ -329,8 +338,8 @@ describe("저녁 계산: 계좌 입출금 반영", () => {
     expect(dep.base).toBe(1_950_000);
     expect(dep.orders).toEqual([expect.objectContaining({ side: "buy", qty: 48 - 23 })]);
     const first = await runDue({ holdings: acct(0, 0) });
-    expect(first.base).toBe(1_000_000);
-    expect(first.orders).toEqual([expect.objectContaining({ side: "buy", qty: 25 })]);
+    expect(first.base).toBe(2_000_000);
+    expect(first.orders).toEqual([expect.objectContaining({ side: "buy", qty: 50 })]);
   });
 
   it("리밸런싱 사이 날: 사고팔지 않고 못 한 주문만 다시", async () => {
@@ -354,8 +363,8 @@ describe("저녁 계산: 계좌 입출금 반영", () => {
   });
 
   it("운용 저장: 입출금 반영은 기본 켜짐, 끌 수 있음", () => {
-    expect(cleanPlan({ strategy: "saved:월 전부", budget: 1_000_000 }, "owner", today, [monthly]).flows).toBe(true);
-    expect(cleanPlan({ strategy: "saved:월 전부", budget: 1_000_000, flows: false }, "owner", today, [monthly]).flows).toBe(false);
+    expect(cleanPlan({ strategy: "saved:월 전부" }, "owner", today, [monthly]).flows).toBe(true);
+    expect(cleanPlan({ strategy: "saved:월 전부", flows: false }, "owner", today, [monthly]).flows).toBe(false);
   });
 });
 
@@ -365,7 +374,7 @@ describe("저녁 계산: 전략 수치·반복 안내", () => {
   const data = { "069500": bars(today, 300, (i) => 40_000 * (1 + i * 0.001)), "133690": bars(today, 300, (i) => 90_000 * (1 - i * 0.0005)) };
 
   it("모멘텀 표를 결과에 담고 알림엔 한 줄, 매일 같은 설명은 알림에서 뺌", async () => {
-    const r = await runEvening({ strategy: rot, label: "회전", tickers: ["069500", "133690"], budget: 1_000_000, startDate: "2026-11-12", enabled: true, updatedAt: "", intraday: false },
+    const r = await runEvening({ strategy: rot, label: "회전", tickers: ["069500", "133690"], startDate: "2026-11-12", enabled: true, updatedAt: "", intraday: false },
       "manual", { load: async (q) => ({ ...(await loader(data)(q)), warnings: ["배당금·분배금: 2종목의 배당 이력을 반영했습니다 (Yahoo). 배당락일…"] }), now: at(today, "18:00"), env, user: "owner" });
     expect(r.scores!.cols[0]).toBe("모멘텀 1·3·6·12개월");
     expect(r.scores!.rows.map((x) => x.ticker)).toEqual(["069500", "133690"]);

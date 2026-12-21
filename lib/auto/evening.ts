@@ -109,6 +109,8 @@ export interface EveningDeps {
   load?: (q: DataRequest) => Promise<DataResponse>;
   holdings?: () => Promise<{ env: "real" | "mock" | "manual"; holdings: Holding[]; total?: number; cash?: number; stock?: number; note?: string }>;
   accountBase?: number;
+  /** 운용을 시작한 날 계좌 평가액: 전략 계산의 시작 금액 */
+  startTotal?: number;
   now?: number;
   env?: Env;
   maxLoss?: number;
@@ -118,7 +120,7 @@ export interface EveningDeps {
   user?: string;
   /** 실전 운용 금액 상한 */
   cap?: number;
-  /** 계좌에서 전략 몫이 아닌 돈 (운용 시작 때 계좌 평가액 − 운용 금액). 없으면 운용 금액까지만 */
+  /** 계좌에서 전략 몫이 아닌 돈 (입출금 반영을 끈 계좌의 운용 시작 뒤 입출금) */
   extra?: number;
 }
 
@@ -201,24 +203,7 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   } else if (dataDate < r.runDate) {
     return { ...r, status: "holiday", warnings: [`오늘(${r.runDate}) 시세가 없어 휴장일로 보고 건너뜁니다. 마지막 시세 ${dataDate}.`] };
   }
-  // 운용 시작일 저녁에 첫 계산 → 다음 거래일이 첫 매매
-  const startDate = minusDays(plan.startDate, -1);
-  const runOpts = {
-    data, benchmark: d.benchmark, names: d.names, universe: d.universe, startDate, initialCash: plan.budget, monthlyDeposit: 0,
-    dividends: d.dividends,
-    settings: { rebalance: st.rebalance, stopLoss: st.stopLoss, takeProfit: st.takeProfit, rebalanceBand: BAND, warmup: st.warmup, intraday: intradayOn(plan),
-      // 운용 시작일에 바로 전략 비중대로 (월 전략이 다음 달까지 현금으로 기다리지 않게)
-      rebalanceAtStart: true },
-    costs: { commission: def.commission / 100, slippage: def.slippage / 100, sellTax: def.sellTax == null ? null : def.sellTax / 100, ...(d.fx ? { us: { commission: def.usCommission / 100, fx: def.usFx / 100 } } : {}) },
-  };
-  const res = st.code != null
-    ? await runStrategyCode({ opts: runOpts, taxKr: KR_DIVIDEND_TAX, code: st.code, params: st.p })
-    : runBacktest({ ...runOpts, dividendTax: dividendTaxFn(KR_DIVIDEND_TAX), strategy: (ctx) => st.fn!(ctx, st.p) });
-  r.warnings.push(...d.warnings, ...staleWarnings(d, end));
-  const name = (t: string) => d.names[t] ?? t;
   const close = (t: string) => { const b = d.data[t]; return b?.length ? b[b.length - 1].close : NaN; };
-  const btQty = new Map(res.finalPositions.map((x) => [x.ticker, x.qty]));
-
   let real: Map<string, number> | null = null;
   const acctPx = new Map<string, { price: number; name: string }>();
   if (deps.holdings) {
@@ -240,12 +225,29 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
       r.warnings.push(`계좌 잔고를 읽지 못했습니다: ${(e as Error).message}`);
     }
   }
-  if (r.accountPnl != null) {
-    const loss = (-r.accountPnl / plan.budget) * 100;
+  // 운용 시작일 저녁에 첫 계산 → 다음 거래일이 첫 매매
+  const startDate = minusDays(plan.startDate, -1);
+  const runOpts = {
+    data, benchmark: d.benchmark, names: d.names, universe: d.universe, startDate, initialCash: [deps.startTotal, r.accountTotal].find((v) => v != null && v > 0) ?? 10_000_000, monthlyDeposit: 0,
+    dividends: d.dividends,
+    settings: { rebalance: st.rebalance, stopLoss: st.stopLoss, takeProfit: st.takeProfit, rebalanceBand: BAND, warmup: st.warmup, intraday: intradayOn(plan),
+      // 운용 시작일에 바로 전략 비중대로 (월 전략이 다음 달까지 현금으로 기다리지 않게)
+      rebalanceAtStart: true },
+    costs: { commission: def.commission / 100, slippage: def.slippage / 100, sellTax: def.sellTax == null ? null : def.sellTax / 100, ...(d.fx ? { us: { commission: def.usCommission / 100, fx: def.usFx / 100 } } : {}) },
+  };
+  const res = st.code != null
+    ? await runStrategyCode({ opts: runOpts, taxKr: KR_DIVIDEND_TAX, code: st.code, params: st.p })
+    : runBacktest({ ...runOpts, dividendTax: dividendTaxFn(KR_DIVIDEND_TAX), strategy: (ctx) => st.fn!(ctx, st.p) });
+  r.warnings.push(...d.warnings, ...staleWarnings(d, end));
+  const name = (t: string) => d.names[t] ?? t;
+  const btQty = new Map(res.finalPositions.map((x) => [x.ticker, x.qty]));
+
+  if (r.accountPnl != null && deps.accountBase != null && deps.accountBase > 0) {
+    const loss = (-r.accountPnl / deps.accountBase) * 100;
     if (deps.maxLoss && deps.maxLoss > 0 && loss >= deps.maxLoss) {
       r.lossStop = { loss, limit: deps.maxLoss };
-      if (loss > 100) r.warnings.unshift("계좌 손익이 운용 금액보다 크게 줄었습니다. 계좌 평가액을 잘못 읽었을 수 있으니 계좌 화면의 성과 카드에서 \"손익 처음부터\"를 누르고 다시 켜세요.");
-      r.warnings.unshift(`운용 금액 대비 ${loss.toFixed(1)}% 손실로 손실 한도(${deps.maxLoss}%)에 닿아 자동 매매를 멈춥니다. 다시 켜려면 계좌 화면에서 켜고 저장하세요.`);
+      if (loss > 100) r.warnings.unshift("계좌 손익이 기준 평가액보다 크게 줄었습니다. 계좌 평가액을 잘못 읽었을 수 있으니 계좌 화면의 성과 카드에서 \"손익 처음부터\"를 누르고 다시 켜세요.");
+      r.warnings.unshift(`기준 평가액 대비 ${loss.toFixed(1)}% 손실로 손실 한도(${deps.maxLoss}%)에 닿아 자동 매매를 멈춥니다. 다시 켜려면 계좌 화면에서 켜고 저장하세요.`);
     }
   }
 
@@ -272,10 +274,10 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
     if (man) base = Math.max(0, r.accountTotal - (man.others === "keep" ? outsideValue : 0));
     else {
       const avail = r.accountTotal - outsideValue;
-      base = Math.max(0, deps.extra != null ? Math.min(r.accountTotal - deps.extra, avail) : Math.min(plan.budget, avail));
+      base = Math.max(0, deps.extra != null ? Math.min(r.accountTotal - deps.extra, avail) : avail);
       if (deps.cap && deps.cap > 0) {
-        const lim = Math.max(deps.cap, plan.budget + (r.accountPnl ?? 0));
-        if (base > lim) { base = lim; r.warnings.push(`입금을 더한 운용 금액이 실전 운용 금액 상한(${won(deps.cap)})을 넘어 상한까지만 운용합니다.`); }
+        const lim = deps.cap + Math.max(0, r.accountPnl ?? 0);
+        if (base > lim) { base = lim; r.warnings.push(`계좌 평가액이 실전 운용 금액 상한(${won(deps.cap)})과 그동안의 수익을 넘어 그만큼만 운용합니다.`); }
       }
     }
     r.base = Math.round(base);

@@ -62,7 +62,6 @@ export interface Broker {
 }
 
 export interface MorningLimits {
-  realCap?: number;
   orderLimit?: OrderLimit;
   usedToday?: () => number;
   addUsage?: (amount: number) => void;
@@ -132,7 +131,6 @@ export async function morningStart(plan: AutoPlan, log: EveningReport[], b: Brok
   try { open = await b.openDay(today); } catch { }
   if (open === false) return skip(HOLIDAY);
   if (b.env === "real" && !plan.realConfirmedAt) return skip(REAL_NOT_CONFIRMED);
-  if (b.env === "real" && lim.realCap && plan.budget > lim.realCap) return skip(`운용 금액 ${won(plan.budget)}이 실전 운용 금액 상한 ${won(lim.realCap)}을 넘습니다. 설정에서 상한을 올리거나 운용 금액을 줄이세요.`);
   const { report, reason } = pickReport(log, plan, today, market === "US" || isMixed(plan), market);
   if (!report) return skip(reason!);
   if (!reportMarkets(report).includes(market)) return skip("계산 결과와 운용 종목의 시장이 달라 오늘은 주문하지 않습니다.");

@@ -6,7 +6,7 @@ import { parseDayOrders, type DayOrder } from "@/lib/kis/orders";
 
 const at = (date: string, hm: string) => Date.parse(`${date}T${hm}:00+09:00`);
 const TODAY = "2026-11-17";
-const plan: AutoPlan = { builtin: "momentum", label: "모멘텀", tickers: [], budget: 3_000_000, startDate: "2026-11-01", enabled: true, updatedAt: "2026-11-10T00:00:00Z", realConfirmedAt: "2026-11-10T00:00:00Z" };
+const plan: AutoPlan = { builtin: "momentum", label: "모멘텀", tickers: [], startDate: "2026-11-01", enabled: true, updatedAt: "2026-11-10T00:00:00Z", realConfirmedAt: "2026-11-10T00:00:00Z" };
 const report = (orders: EveningReport["orders"], over: Partial<EveningReport> = {}): EveningReport => ({
   runDate: "2026-11-16", ranAt: "2026-11-16T09:00:00Z", trigger: "schedule", status: "ok", label: "모멘텀", orders, sellLevels: [], warnings: [], ...over,
 });
@@ -86,11 +86,10 @@ describe("아침 주문", () => {
     expect(formatDay(d, true)).toContain("매매 결과");
   });
 
-  it("휴장일·꺼진 운용·실전 상한 초과·주문 없음", async () => {
+  it("휴장일·꺼진 운용·주문 없음", async () => {
     const r = [report([buy("B", 1, 10_000)])];
     expect((await morningStart(plan, r, fake({ cash: 1e9, open: false }), at(TODAY, "08:40"))).reason).toMatch(/휴장/);
     expect((await morningStart({ ...plan, enabled: false }, r, fake({ cash: 1e9 }), at(TODAY, "08:40"))).phase).toBe("skipped");
-    expect((await morningStart(plan, r, fake({ cash: 1e9, env: "real" }), at(TODAY, "08:40"), { realCap: 1_000_000 })).reason).toMatch(/실전 운용 금액 상한/);
     expect((await morningStart(plan, [report([])], fake({ cash: 1e9 }), at(TODAY, "08:40"))).phase).toBe("done");
   });
 

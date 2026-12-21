@@ -65,7 +65,7 @@ describe("전략 코드 격리 실행", () => {
 
   it("가족 계정의 코드 전략도 저녁 계산은 격리 공간에서", async () => {
     const s = { name: "내 코드", code: "globalThis.__ran = 1; return { '069500': 1 };", params: "{}", rebalance: "M" as const, stopLoss: "", takeProfit: "", warmup: 1 };
-    const plan = cleanPlan({ strategy: "saved:내 코드", tickers: "069500", budget: 1_000_000, startDate: "2020-03-02" }, "mom", "2026-11-24", [s]);
+    const plan = cleanPlan({ strategy: "saved:내 코드", tickers: "069500", startDate: "2020-03-02" }, "mom", "2026-11-24", [s]);
     const last = data["069500"].at(-1)!.date;
     const r = await runEvening({ ...plan, startDate: last }, "manual", { holdings: async () => ({ env: "mock" as const, cash: 1_000_000, holdings: [] }), load: async () => ({ data: { "069500": data["069500"] }, names: {}, benchmark: null, warnings: [] }), now: Date.parse(`${last}T18:00:00+09:00`), env: { ALPHY_CONFIG_DIR: "/nonexistent" } });
     expect(r.status).toBe("ok");
