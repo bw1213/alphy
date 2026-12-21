@@ -202,6 +202,7 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.turn  1 = 1년 수익률은 양수인데 최근 1개월이 음수인 종목(꺾이는 중)은 후보에서 뺌
 // p.mid   0보다 크면 미국 중간선거가 있는 해(2002·2006·…·2026)에는 고른 비중을 p.mid% 로 줄이고 남는 몫은 피난처로
 // p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
+// p.seas  0보다 크면 지난 p.seas 해 같은 때(다음 한 달)의 평균 수익률(%)에 p.seasW 를 곱해 순위 점수에 더함
 // p.riskCap 0보다 크면 안전자산(p.safe1~3 종목코드)이 아닌 종목 합계를 p.riskCap% 까지로 줄이고(IRP 위험자산 70% 한도), 줄인 몫은 안전자산으로
 ctx.state.flatDaily = p.flatDaily > 0 ? p.flatDaily : 0;
 if (p.tr === 1) ctx.tr = true;
@@ -234,9 +235,18 @@ const upDays = (t) => {
   for (let i = 1; i < 253; i++) { if (h[i] > h[i - 1]) up++; else if (h[i] < h[i - 1]) dn++; }
   return up + dn ? (up - dn) / (up + dn) : NaN;
 };
-const rankScore = (t, lb) => p.hi52 === 1 ? ctx.close(t) / ctx.highest(t, 252, "close") * 100
+const seasonal = (t) => {
+  let s = 0, n = 0;
+  for (let y = 1; y <= p.seas; y++) {
+    const a = ctx.close(t, 252 * y), b = ctx.close(t, 252 * y - 21);
+    if (a > 0 && b > 0) { s += b / a - 1; n++; }
+  }
+  return n >= Math.min(3, p.seas) ? (s / n) * 100 : 0;
+};
+const baseRank = (t, lb) => p.hi52 === 1 ? ctx.close(t) / ctx.highest(t, 252, "close") * 100
   : p.er > 0 ? score(t, lb) * (effRatio(t, p.er) || 0)
   : score(t, lb);
+const rankScore = p.seas > 0 ? (t, lb) => baseRank(t, lb) + (p.seasW || 0) * seasonal(t) : baseRank;
 const allowed = (t) => {
   if (p.hot > 0) { const m = ctx.sma(t, 200); if (Number.isFinite(m) && ctx.close(t) / m - 1 > p.hot / 100) return false; }
   if (p.turn === 1 && R(t, 252) > 0 && R(t, 21) < 0) return false;
@@ -593,6 +603,8 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "hi52", label: "1년 최고가에 가까운 순으로 고르기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
       { key: "hot", label: "200일선보다 이만큼(%) 넘게 오른 종목 빼기 (0 끔)", default: 0, min: 0, max: 200, step: 10 },
       { key: "mid", label: "미국 중간선거 해에 담을 비중(%, 0 끔)", default: 0, min: 0, max: 100, step: 10 },
+      { key: "seas", label: "같은 달 계절성: 지난 몇 해 (0 끔)", default: 0, min: 0, max: 25, step: 1 },
+      { key: "seasW", label: "계절성 무게 (평균 한 달 수익률 % × 이 값)", default: 3, min: 0, max: 20, step: 1 },
       { key: "turn", label: "1년 오름·1개월 내림(꺾이는 중) 종목 빼기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
       { key: "riskCap", label: "위험자산 한도(%, 0 끔, IRP는 70): 안전자산 종목 말고는 이만큼까지만", default: 0, min: 0, max: 100, step: 5 },
       { key: "safe1", label: "안전자산 종목코드 1 (0 없음, 예: 423160)", default: 0, min: 0, max: 999999, step: 1 },
