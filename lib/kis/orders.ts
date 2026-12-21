@@ -36,7 +36,7 @@ export function parseDayOrders(rows: any[]): DayOrder[] {
     return {
       orderNo: String(r.odno), orgNo: String(r.ord_gno_brno ?? ""), code: String(r.pdno ?? ""), name: String(r.prdt_name ?? "").trim(),
       side: String(r.sll_buy_dvsn_cd) === "01" ? "sell" : "buy",
-      qty, filledQty: filled, openQty: cancelled ? 0 : rmn, avgPrice: num(r.avg_prvs), price: num(r.ord_unpr),
+      qty, filledQty: filled, openQty: cancelled ? 0 : rmn, avgPrice: num(r.avg_prvs ?? r.pchs_avg_pric), price: num(r.ord_unpr),
       time: String(r.ord_tmd ?? ""), cancelled,
     };
   });
@@ -45,7 +45,7 @@ export function parseDayOrders(rows: any[]): DayOrder[] {
 export const isPensionAccount = (acntPrdtCd?: string) => acntPrdtCd === "29";
 
 /** 퇴직연금(상품코드 29)은 일반 주문체결조회가 안 되고, 전용 조회는 오늘 주문만 줌 */
-async function listPensionOrders(client: KisClient): Promise<DayOrder[]> {
+export async function listPensionOrders(client: KisClient): Promise<DayOrder[]> {
   const { cano, acntPrdtCd } = client.cred;
   const rows: any[] = [];
   let fk = "", nk = "", trCont = "";
@@ -117,6 +117,7 @@ export async function cancelOrder(client: KisClient, o: Pick<DayOrder, "orderNo"
 export async function buyableCash(client: KisClient, code: string, price: number): Promise<number> {
   const { cano, acntPrdtCd } = client.cred;
   if (!cano || !acntPrdtCd) throw new Error("계좌번호가 설정되지 않았습니다");
+  if (isPensionAccount(acntPrdtCd)) return (await pensionBuyable(client, code, price)).cash;
   const { body } = await client.call({
     method: "GET",
     path: "/uapi/domestic-stock/v1/trading/inquire-psbl-order",
@@ -127,3 +128,16 @@ export async function buyableCash(client: KisClient, code: string, price: number
   return num(o.nrcvb_buy_amt ?? o.ord_psbl_cash);
 }
 
+
+export async function pensionBuyable(client: KisClient, code: string, price: number): Promise<{ cash: number; maxQty: number }> {
+  const { cano, acntPrdtCd } = client.cred;
+  const p = Math.max(0, Math.round(price));
+  const { body } = await client.call({
+    method: "GET",
+    path: "/uapi/domestic-stock/v1/trading/pension/inquire-psbl-order",
+    trId: "TTTC0503R",
+    query: { CANO: cano!, ACNT_PRDT_CD: acntPrdtCd!, PDNO: code, ACCA_DVSN_CD: "00", CMA_EVLU_AMT_ICLD_YN: "N", ORD_UNPR: String(p), ORD_DVSN: p > 0 ? "00" : "01" },
+  });
+  const o = (body.output ?? {}) as Record<string, unknown>;
+  return { cash: num(o.max_buy_amt ?? o.ord_psbl_cash), maxQty: num(o.max_buy_qty) };
+}

@@ -3,6 +3,7 @@
  * 실전 주문은 주문 대상=실전(설정 화면) + KIS_ALLOW_REAL_ORDERS=yes(환경변수) 둘 다 있어야만 나갑니다 (config.tradeCredentials).
  */
 import type { KisClient } from "./client";
+import { isPensionAccount, listPensionOrders, pensionBuyable } from "./orders";
 
 export type Side = "buy" | "sell";
 export type OrderType = "market" | "limit";
@@ -107,7 +108,7 @@ export function parseBalance(env: "real" | "mock", rows: any[], summary: any): B
     .map((r) => ({
       code: String(r.pdno), name: String(r.prdt_name ?? "").trim(), qty: num(r.hldg_qty),
       avgPrice: num(r.pchs_avg_pric), price: num(r.prpr), value: num(r.evlu_amt),
-      pnl: num(r.evlu_pfls_amt), pnlRate: num(r.evlu_pfls_rt),
+      pnl: num(r.evlu_pfls_amt), pnlRate: num(r.evlu_pfls_rt ?? r.evlu_erng_rt),
       ...(r.ord_psbl_qty != null && r.ord_psbl_qty !== "" ? { sellable: num(r.ord_psbl_qty) } : {}),
     }));
   const s = summary ?? {};
@@ -123,9 +124,16 @@ export async function getBalance(client: KisClient): Promise<Balance> {
   if (!cano || !acntPrdtCd) throw new Error("계좌번호가 설정되지 않았습니다");
   const rows: any[] = [];
   let summary: any = null;
+  const pension = isPensionAccount(acntPrdtCd);
   let fk = "", nk = "", trCont = "";
   for (let page = 0; page < 20; page++) {
-    const r = await client.call({
+    const r = await client.call(pension ? {
+      method: "GET",
+      path: "/uapi/domestic-stock/v1/trading/pension/inquire-balance",
+      trId: "TTTC2208R",
+      trCont,
+      query: { CANO: cano, ACNT_PRDT_CD: acntPrdtCd, ACCA_DVSN_CD: "00", INQR_DVSN: "00", CTX_AREA_FK100: fk, CTX_AREA_NK100: nk },
+    } : {
       method: "GET",
       path: "/uapi/domestic-stock/v1/trading/inquire-balance",
       trId: client.env === "mock" ? "VTTC8434R" : "TTTC8434R",
@@ -137,7 +145,8 @@ export async function getBalance(client: KisClient): Promise<Balance> {
       },
     });
     rows.push(...((r.body.output1 as any[]) ?? []));
-    summary = ((r.body.output2 as any[]) ?? [])[0] ?? summary;
+    const o2 = r.body.output2 as any;
+    summary = (Array.isArray(o2) ? o2[0] : o2) ?? summary;
     if (r.trCont !== "M" && r.trCont !== "F") break;
     fk = String(r.body.ctx_area_fk100 ?? "");
     nk = String(r.body.ctx_area_nk100 ?? "");
@@ -150,6 +159,7 @@ export async function getBalance(client: KisClient): Promise<Balance> {
 export async function getBuyable(client: KisClient, code: string, price = 0): Promise<{ cash: number; maxQty: number }> {
   const { cano, acntPrdtCd } = client.cred;
   if (!cano || !acntPrdtCd) throw new Error("계좌번호가 설정되지 않았습니다");
+  if (isPensionAccount(acntPrdtCd)) return pensionBuyable(client, code, price);
   const { body } = await client.call({
     method: "GET",
     path: "/uapi/domestic-stock/v1/trading/inquire-psbl-order",
@@ -173,6 +183,13 @@ export interface OrderRecord {
 export async function getOrders(client: KisClient, from: string, to: string): Promise<OrderRecord[]> {
   const { cano, acntPrdtCd } = client.cred;
   if (!cano || !acntPrdtCd) throw new Error("계좌번호가 설정되지 않았습니다");
+  if (isPensionAccount(acntPrdtCd)) {
+    const today = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10).replace(/-/g, "");
+    return (await listPensionOrders(client)).map((o) => ({
+      date: today, time: o.time, orderNo: o.orderNo, side: o.side === "sell" ? "매도" : "매수", code: o.code, name: o.name,
+      qty: o.qty, filledQty: o.filledQty, price: o.price, avgPrice: o.avgPrice, remaining: o.openQty, cancelled: o.cancelled,
+    }));
+  }
   const out: OrderRecord[] = [];
   let fk = "", nk = "", trCont = "";
   for (let page = 0; page < 10; page++) {
