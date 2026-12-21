@@ -3,7 +3,7 @@ import { loadData, type DataRequest, type DataResponse } from "@/lib/data/server
 import { requireUser } from "@/lib/settings/auth";
 import { credentialsFor } from "@/lib/kis/config";
 import { marketSources } from "@/lib/market/sources";
-import { kisEnvFor } from "@/lib/kis/userkeys";
+import { kisAnyEnv } from "@/lib/kis/userkeys";
 import { normalizeTicker } from "@/lib/data/market";
 import { cleanSpec } from "@/lib/data/backfill";
 import { BusyError, dataGate, rateLimited } from "@/lib/server/limiter";
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     // 증권사 API 시세는 로그인한 사람 본인 키(호출 한도) → 관리자 키 순서, 토스증권 → 한국투자증권
     const market = body.source === "kis" ? marketSources(process.env, user.id) : undefined;
     // 배당 정보(한국투자증권 예탁원 배당일정·해외 권리조회)는 실전 키로 (없으면 Yahoo 만. 모의투자 서버는 지원하지 않을 수 있음)
-    const userEnv = kisEnvFor(user);
+    const userEnv = kisAnyEnv(user);
     const kisDividendCred = credentialsFor("real", userEnv);
     if (body.tickers) body.tickers = [...new Set(body.tickers.map((t) => normalizeTicker(String(t))).filter(Boolean))];
     body.pit = body.pit === true;

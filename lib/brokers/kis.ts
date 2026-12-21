@@ -1,4 +1,4 @@
-/** 한국투자증권 계좌 (기본 계좌 "kis" 와 더 붙인 "kis-xxxx") */
+/** 한국투자증권 계좌 ("kis" 또는 "kis-xxxx") */
 import { getClient, type KisClient } from "../kis/client";
 import { tradeCredentialsFor } from "../kis/access";
 import { credentialsFor, tradeEnv } from "../kis/config";

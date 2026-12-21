@@ -6,7 +6,7 @@ import type { MarketData } from "./provider";
 import { quoteCredentials, type KisCredentials } from "../kis/config";
 import { getClient } from "../kis/client";
 import { kisMarket } from "../kis/marketData";
-import { extraKisAccounts, kisAccountIds, kisEnvFor } from "../kis/userkeys";
+import { kisAccounts, kisAccountIds, kisEnvFor } from "../kis/userkeys";
 import { isTossId, OWNER_ID } from "../settings/userdir";
 import { listUsers } from "../settings/users";
 import { getTossClient, type TossCredentials } from "../toss/client";
@@ -18,7 +18,7 @@ const PER_BROKER = 2;
 
 function tossKeys(uid: string, e: Env): TossCredentials[] {
   try {
-    return extraKisAccounts(uid, e)
+    return kisAccounts(uid, e)
       .filter((a) => a.broker === "toss" && isTossId(a.id) && a.appKey?.trim() && a.appSecret?.trim())
       .map((a) => ({ clientId: a.appKey!.trim(), clientSecret: a.appSecret!.trim() }));
   } catch { return []; }

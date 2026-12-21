@@ -8,6 +8,7 @@ import { updateUser } from "@/lib/settings/users";
 import { newTotpSecret, totpNow } from "@/lib/settings/totp";
 import { readLoginLog } from "@/lib/settings/loginlog";
 import { tradeCredentials } from "@/lib/kis/config";
+import { kisEnvFor } from "@/lib/kis/userkeys";
 import { POST as lockPost } from "@/app/api/settings/real-lock/route";
 import { PUT as settingsPut } from "@/app/api/settings/route";
 
@@ -49,8 +50,8 @@ describe("서버 실전 주문 잠금 (화면)", () => {
     const r = await lock({ on: true, code: totpNow(secret) });
     expect(r.status).toBe(200);
     expect(serverRealLock().open).toBe(true);
-    updateSettings((s) => { s.kis.real = { appKey: "rk", appSecret: "rs", account: "12345678-01" }; s.kis.tradeEnv = "real"; });
-    expect(tradeCredentials(runtimeEnv()).env).toBe("real");
+    updateSettings((s) => { s.kis.accounts = [{ id: "kis", name: "한투", env: "real", appKey: "rk", appSecret: "rs", account: "12345678-01" }]; });
+    expect(tradeCredentials(kisEnvFor({ id: "owner" })).env).toBe("real");
     expect(readLoginLog().some((x) => x.event === "real-unlock")).toBe(true);
   });
 
@@ -86,20 +87,3 @@ describe("서버 실전 주문 잠금 (화면)", () => {
   });
 });
 
-describe("주문 대상을 실전으로", () => {
-  it("2단계 인증 코드가 있어야 바뀌고, 모의로는 코드 없이", async () => {
-    const secret = withTotp();
-    const bad = await put({ kis: { tradeEnv: "real" } });
-    expect(bad.status).toBe(400);
-    expect(loadSettings().kis.tradeEnv).toBe("mock");
-    expect((await put({ kis: { tradeEnv: "real" }, otp: totpNow(secret) })).status).toBe(200);
-    expect(loadSettings().kis.tradeEnv).toBe("real");
-    expect((await put({ kis: { tradeEnv: "mock" } })).status).toBe(200);
-    expect(loadSettings().kis.tradeEnv).toBe("mock");
-  });
-
-  it("이미 실전이면 다른 항목 저장에 코드가 필요 없음", async () => {
-    updateSettings((s) => { s.kis.tradeEnv = "real"; });
-    expect((await put({ kis: { orderLimit: { perOrder: 500000 } } })).status).toBe(200);
-  });
-});

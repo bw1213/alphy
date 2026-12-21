@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, existsSync } from "fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, existsSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import { loadSettings, runtimeEnv, saveSettings, updateSettings, ensureSetupCode
 import { checkPassword, hashPassword, issueSession, requireAdmin, setPassword, verifyHash, verifySession, SESSION_COOKIE } from "@/lib/settings/auth";
 import { applyPatch, settingsView } from "@/lib/settings/view";
 import { tradeCredentials, quoteCredentials } from "@/lib/kis/config";
+import { kisEnvFor } from "@/lib/kis/userkeys";
 
 let dir: string;
 let env: Record<string, string | undefined>;
@@ -14,59 +15,59 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const withCookie = (v?: string) => new Request("http://nas:3000/api/settings", { headers: v ? { cookie: `x=1; ${SESSION_COOKIE}=${encodeURIComponent(v)}` } : {} });
 
+const writeRaw = (o: unknown) => { mkdirSync(dir, { recursive: true }); writeFileSync(settingsPath(env), JSON.stringify(o)); };
+
 describe("settings store", () => {
-  it("파일이 없으면 기본값, 저장하면 권한 600", () => {
-    expect(loadSettings(env).kis.tradeEnv).toBe("mock");
-    updateSettings((s) => { s.kis.mock.appKey = "mk"; }, env);
-    expect(loadSettings(env).kis.mock.appKey).toBe("mk");
+  it("파일이 없으면 계좌 없음, 저장하면 권한 600", () => {
+    expect(loadSettings(env).kis.accounts).toEqual([]);
+    updateSettings((s) => { s.kis.orderLimit.perOrder = 5; }, env);
+    expect(loadSettings(env).kis.orderLimit.perOrder).toBe(5);
     expect(statSync(settingsPath(env)).mode & 0o777).toBe(0o600);
   });
-  it("설정 파일 값만 쓰고 환경변수는 읽지 않음", () => {
-    updateSettings((s) => {
-      s.kis.mock = { appKey: "file-key", appSecret: "file-secret", account: "50012345-01" };
-      s.kis.tradeEnv = "real";
-      (s as any).KIS_ALLOW_REAL_ORDERS = "yes"; // 파일에 넣어도 무시돼야 함
-    }, env);
-    const r = runtimeEnv(env);
-    expect(r.KIS_MOCK_APP_KEY).toBe("file-key");
-    expect(r.KIS_TRADE_ENV).toBe("real");
-    expect(r.KIS_ALLOW_REAL_ORDERS).toBeUndefined();
-    expect(runtimeEnv({ ...env, KIS_MOCK_APP_KEY: "env-key", KIS_TRADE_ENV: "mock", KIS_ALLOW_REAL_ORDERS: "yes" })).toMatchObject({ KIS_MOCK_APP_KEY: "file-key", KIS_TRADE_ENV: "real", KIS_ALLOW_REAL_ORDERS: undefined });
+  it("예전 기본 계좌는 계좌 목록으로 옮김: 주문 대상이던 쪽이 id kis, 다른 쪽은 kis-<env>", () => {
+    writeRaw({ kis: {
+      real: { appKey: "rk", appSecret: "rs", account: "12345678-01" },
+      mock: { appKey: "mk", appSecret: "ms", account: "50012345-01" },
+      tradeEnv: "real",
+      accounts: [{ id: "kis-abc123", name: "연금저축", env: "real", appKey: "a", appSecret: "b", account: "11112222-22" }],
+    } });
+    const s = loadSettings(env);
+    expect(s.kis.accounts!.map((a) => [a.id, a.env, a.account])).toEqual([["kis", "real", "12345678-01"], ["kis-mock", "mock", "50012345-01"], ["kis-abc123", "real", "11112222-22"]]);
+    saveSettings(s, env);
+    const raw = JSON.parse(readFileSync(settingsPath(env), "utf8"));
+    expect(raw.kis.real).toBeUndefined();
+    expect(raw.kis.tradeEnv).toBeUndefined();
+    expect(loadSettings(env).kis.accounts!.map((a) => a.id)).toEqual(["kis", "kis-mock", "kis-abc123"]);
   });
-  it("화면에서 실전을 골라도 잠금이 안 풀렸으면 실전 주문 불가", () => {
-    updateSettings((s) => {
-      s.kis.real = { appKey: "rk", appSecret: "rs", account: "12345678-01" };
-      s.kis.tradeEnv = "real";
-    }, env);
-    expect(() => tradeCredentials(runtimeEnv(env))).toThrow(/실전 주문이 잠겨/);
-    expect(() => tradeCredentials(runtimeEnv({ ...env, KIS_ALLOW_REAL_ORDERS: "yes" }))).toThrow(/실전 주문이 잠겨/);
-    expect(quoteCredentials(runtimeEnv(env))?.env).toBe("real");
+  it("주문 대상 쪽 키가 비었으면 키가 있는 쪽이 kis", () => {
+    writeRaw({ kis: { real: {}, mock: { appKey: "mk", appSecret: "ms", account: "50012345-01" }, tradeEnv: "real" } });
+    expect(loadSettings(env).kis.accounts).toEqual([{ id: "kis", name: "한국투자증권", env: "mock", appKey: "mk", appSecret: "ms", account: "50012345-01" }]);
+  });
+  it("runtimeEnv 는 실전 잠금만, 환경변수는 읽지 않음", () => {
+    expect(runtimeEnv({ ...env, KIS_MOCK_APP_KEY: "env-key", KIS_ALLOW_REAL_ORDERS: "yes" })).toEqual({ KIS_ALLOW_REAL_ORDERS: undefined });
+  });
+  it("실전 계좌라도 잠금이 안 풀렸으면 실전 주문 불가", () => {
+    writeRaw({ kis: { real: { appKey: "rk", appSecret: "rs", account: "12345678-01" }, tradeEnv: "real" } });
+    const ke = kisEnvFor({ id: "owner" }, env);
+    expect(() => tradeCredentials(ke)).toThrow(/실전 주문이 잠겨/);
+    expect(quoteCredentials(ke)?.env).toBe("real");
   });
 });
 
 describe("settings view / patch", () => {
   it("보기에는 비밀값이 들어가지 않음", () => {
-    updateSettings((s) => { s.kis.mock = { appKey: "PSabcdefgh1234", appSecret: "SUPERSECRET", account: "50012345-01" }; }, env);
+    updateSettings((s) => { s.kis.accounts = [{ id: "kis", name: "한투", env: "mock", appKey: "PSabcdefgh1234", appSecret: "SUPERSECRET", account: "50012345-01" }]; }, env);
     const v = settingsView(loadSettings(env), env);
-    const json = JSON.stringify(v);
-    expect(json).not.toMatch(/SUPERSECRET|PSabcdefgh|50012345/);
-    expect(v.kis.mock.appKey).toEqual({ set: true, hint: "…1234" });
-    expect(v.kis.mock.account.hint).toBe("5001****-01");
-    expect(v.kis.real.appKey.set).toBe(false);
-    expect(settingsView(loadSettings(env), { ...env, KIS_REAL_APP_KEY: "zz99" }).kis.real.appKey).toEqual({ set: false });
+    expect(JSON.stringify(v)).not.toMatch(/SUPERSECRET|PSabcdefgh|50012345/);
+    expect(v.kisAccounts[0].appKey).toEqual({ set: true, hint: "…1234" });
+    expect(v.kisAccounts[0].account.hint).toBe("5001****-01");
   });
-  it("보낸 항목만 바뀌고 빈 문자열은 지움, 잘못된 값은 거부", () => {
+  it("잘못된 값은 거부, 원본은 그대로", () => {
     const s0 = loadSettings(env);
-    s0.kis.mock = { appKey: "a", appSecret: "b", account: "50012345-01" };
-    const s1 = applyPatch(s0, { kis: { mock: { appSecret: "new" } } });
-    expect(s1.kis.mock).toEqual({ appKey: "a", appSecret: "new", account: "50012345-01" });
-    const s2 = applyPatch(s1, { kis: { mock: { appKey: "", appSecret: "", account: "" } } });
-    expect(s2.kis.mock).toEqual({});
-    expect(() => applyPatch(s0, { kis: { mock: { account: "123" } } })).toThrow(/계좌번호/);
-    expect(() => applyPatch(s0, { kis: { tradeEnv: "prod" as any } })).toThrow();
     expect(() => applyPatch(s0, { backtest: { commission: -1 } })).toThrow(/수수료/);
     expect(applyPatch(s0, { backtest: { commission: 0.0140527, sellTax: null, source: "kis" } }).backtest).toMatchObject({ commission: 0.0140527, sellTax: null, source: "kis" });
-    expect(s0.kis.mock.appSecret).toBe("b"); // 원본은 그대로
+    expect(applyPatch(s0, { kis: { orderLimit: { perDay: 7 } } }).kis.orderLimit.perDay).toBe(7);
+    expect(s0.kis.orderLimit.perDay).not.toBe(7);
   });
 });
 
@@ -110,7 +111,7 @@ describe("admin auth", () => {
   it("깨진 설정 파일이면 기본값으로 동작", () => {
     saveSettings(loadSettings(env), env);
     require("fs").writeFileSync(settingsPath(env), "{not json");
-    expect(loadSettings(env).kis.tradeEnv).toBe("mock");
+    expect(loadSettings(env).kis.accounts).toEqual([]);
   });
 });
 

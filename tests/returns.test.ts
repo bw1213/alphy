@@ -136,6 +136,8 @@ describe("체결 기록 하나로", () => {
     const { allFills } = await import("@/lib/accounts/fills");
     const { saveDay } = await import("@/lib/auto/morning");
     const { saveIntradayDay } = await import("@/lib/auto/intraday");
+    const { updateSettings } = await import("@/lib/settings/store");
+    updateSettings((s) => { s.kis.accounts = [{ id: "kis", name: "한투", env: "mock", appKey: "k", appSecret: "s", account: "50011111-01" }]; }, env);
     saveDay({ date: "2026-11-18", label: "x", market: "US", phase: "done", log: [], items: [
       { ticker: "AAA", name: "에이", side: "buy", planned: 2, qty: 2, status: "filled", filledQty: 2, avgPrice: 10.5, price: 10 },
       { ticker: "BBB", name: "비", side: "buy", planned: 1, qty: 1, status: "cancelled", filledQty: 0, avgPrice: 0, price: 5 },

@@ -9,7 +9,7 @@ import { loadAccounts, loadManualLog, loadTrades } from "@/lib/manual/store";
 import { KIS_ID, deleteFlow, kisViewIn, putFlow, loadHistory, refreshHistory, resolvePending, setReturnStart } from "@/lib/manual/value";
 import { hasKisAccount } from "@/lib/manual/kis";
 import { kisReaders } from "@/lib/auto/scheduler";
-import { extraKisAccounts } from "@/lib/kis/userkeys";
+import { kisAccounts } from "@/lib/kis/userkeys";
 import { allFills } from "@/lib/accounts/fills";
 import { mergedHistory } from "@/lib/accounts/ledgerStore";
 
@@ -28,8 +28,6 @@ export async function GET(req: Request) {
   if (job) return pollJob(refreshJobs, user.id, job);
   const h = loadHistory(user.id);
   const logs = loadManualLog(user.id);
-  const plan = loadPlan(user.id);
-  const autoLast = plan ? loadLog(user.id).find((r) => r.status === "ok") ?? null : null;
   const pick = (r: { runDate: string; orders: unknown[]; label: string } | null | undefined) => r ? { runDate: r.runDate, orders: r.orders, label: r.label } : null;
   return NextResponse.json({
     today: kst().date,
@@ -39,9 +37,7 @@ export async function GET(req: Request) {
     starts: h.starts ?? {},
     events: h.events ?? {},
     pending: h.pending ?? {},
-    kis: hasKisAccount(user) ? { view: h.kis ?? null, plan: plan ? { label: plan.label, enabled: plan.enabled, market: planMarket(plan) } : null, last: pick(autoLast) } : null,
-    kisId: KIS_ID,
-    kisMore: extraKisAccounts(user.id).filter((a) => hasKisAccount(user, process.env, a.id)).map((a) => {
+    kisMore: kisAccounts(user.id).filter((a) => hasKisAccount(user, process.env, a.id)).map((a) => {
       const p = loadPlan(user.id, process.env, a.id);
       return {
         id: a.id, name: a.name, broker: brokerOf(a.id).label, view: kisViewIn(h, a.id),
@@ -60,7 +56,7 @@ export async function GET(req: Request) {
 }
 
 function accountOk(user: Parameters<typeof hasKisAccount>[0], id: string): boolean {
-  if (id === KIS_ID || extraKisAccounts(user.id).some((a) => a.id === id)) return hasKisAccount(user, process.env, id);
+  if (kisAccounts(user.id).some((a) => a.id === id)) return hasKisAccount(user, process.env, id);
   return loadAccounts(user.id).some((a) => a.id === id);
 }
 

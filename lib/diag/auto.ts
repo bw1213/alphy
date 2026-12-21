@@ -12,13 +12,13 @@ import { loadIntradayDays } from "../auto/intraday";
 import { loadState } from "../auto/scheduler";
 import { planMarket } from "../auto/session";
 import { credentialsFor, tradeEnv } from "../kis/config";
-import { extraKisAccounts, kisAccountIds, kisEnvFor } from "../kis/userkeys";
+import { kisAccounts, kisAccountIds, kisEnvFor } from "../kis/userkeys";
 import { kisReader } from "../manual/kis";
 import { kisViewOf, loadHistory } from "../manual/value";
 import { getClient, type KisClient } from "../kis/client";
 import { isTossId } from "../settings/userdir";
 
-/** acct: 더 붙인 한국투자증권 계좌 id (없으면 기본 계좌) */
+/** acct: 자동 매매 계좌 id */
 
 export async function autoReport(acct: string = KIS_ID, withRaw = false) {
   const u = getUser(OWNER_ID);
@@ -50,7 +50,7 @@ export async function autoReport(acct: string = KIS_ID, withRaw = false) {
   }
   return {
     acct,
-    accounts: [{ id: KIS_ID, name: "한국투자증권" }, ...extraKisAccounts(u.id).map((a) => ({ id: a.id, name: a.name, env: a.env }))],
+    accounts: [...kisAccounts(u.id).map((a) => ({ id: a.id, name: a.name, env: a.env }))],
     plan: plan ? { label: plan.label, kind: planKind(plan), market: planMarket(plan), tickers: plan.tickers, startDate: plan.startDate, enabled: plan.enabled, intraday: plan.intraday, updatedAt: plan.updatedAt } : null,
     env,
     scheduler: loadState().evening ?? null,

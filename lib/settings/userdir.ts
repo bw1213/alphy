@@ -21,12 +21,12 @@ export const NEW_USER_FILES = ["auto.json", "auto-log.json", "notify.json", "aut
 export type AcctFileName = "auto.json" | "auto-log.json" | "auto-orders.json" | "auto-intraday.json" | "auto-perf.json" | "order-usage.json";
 export type UserFileName = (typeof USER_FILES)[number] | (typeof NEW_USER_FILES)[number] | `${string}.kis-${string}.json` | `${string}.toss-${string}.json`;
 
-/** 한국투자증권 기본 계좌. 더 붙인 계좌는 kis-<영숫자>, 토스증권 계좌는 toss-<영숫자> */
+/** 예전 기본 계좌에서 옮긴 한국투자증권 계좌 id. 그 밖은 kis-<영숫자>, 토스증권은 toss-<영숫자> */
 export const KIS_ID = "kis";
 export const isExtraKisId = (id: string) => /^(kis|toss)-[a-z0-9]{4,12}$/.test(id);
 export const isTossId = (id?: string) => !!id && /^toss-[a-z0-9]{4,12}$/.test(id);
 
-/** 계좌마다 따로 두는 자동 매매 파일: 기본 계좌는 예전 이름 그대로, 더 붙인 계좌는 auto.kis-xxxx.json */
+/** 계좌마다 따로 두는 자동 매매 파일: "kis" 는 예전 이름 그대로, 그 밖은 auto.kis-xxxx.json */
 export function acctFile(name: AcctFileName, acct: string = KIS_ID): UserFileName {
   if (acct === KIS_ID) return name;
   if (!isExtraKisId(acct)) throw new Error(`계좌 이름 형식이 아닙니다: ${JSON.stringify(acct).slice(0, 30)}`);

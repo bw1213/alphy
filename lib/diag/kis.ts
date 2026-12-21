@@ -10,7 +10,8 @@ import { getClient, type KisClient } from "../kis/client";
 import { applySplits, detectSplits, kisDaily, kisIndexDaily, kisQuote, kisSp500Daily, kisUsDaily, kisUsdKrwDaily } from "../kis/market";
 import { kisDividendRows, kisUsDividendRows } from "../kis/dividends";
 import { getBalance, getBuyable, getOrders } from "../kis/trading";
-import { runtimeEnv } from "../settings/store";
+import { kisAnyEnv } from "../kis/userkeys";
+import { OWNER_ID } from "../settings/userdir";
 import { lookupCodes } from "../stocks/master";
 
 type Env = Record<string, string | undefined>;
@@ -157,7 +158,7 @@ export async function kisReport(
   q: { env?: string | null; code?: string | null } = {},
   deps: { env?: Env; clientFor?: (c: KisCredentials) => KisClient; now?: () => number } = {},
 ) {
-  const e = deps.env ?? runtimeEnv();
+  const e = deps.env ?? kisAnyEnv({ id: OWNER_ID });
   const clientFor = deps.clientFor ?? getClient;
   const want: KisEnv[] = q.env === "real" ? ["real"] : q.env === "mock" ? ["mock"] : ["real", "mock"];
   const code = q.code && /^[0-9A-Z]{6}$/.test(q.code.toUpperCase()) ? q.code.toUpperCase() : "005930";
