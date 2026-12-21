@@ -17,19 +17,19 @@ import { tossRaw } from "@/lib/toss/reader";
 const primary = { real: { account: "11112222-01" }, mock: { account: "50011111-01" } };
 
 describe("토스증권 계좌 붙이기", () => {
-  const add = (list: any[], x: Record<string, string>) => applyKisAccountOp(list, { action: "add", broker: "toss", appKey: "tsck_live_id", appSecret: "sec", ...x } as any, primary, () => false);
+  const add = (list: any[], x: Record<string, string>) => applyKisAccountOp(list, { action: "add", broker: "toss", appKey: "tsck_live_id", appSecret: "sec", ...x } as any, () => false);
   it("toss- id, 늘 실전, 새로 넣으면 2단계 인증", () => {
     const r = add([], { name: "토스", env: "mock" });
     expect(r.id).toMatch(/^toss-[a-f0-9]{6}$/);
     expect(r.list[0]).toMatchObject({ broker: "toss", env: "real" });
     expect(r.list[0].account).toBeUndefined();
     expect(r.toReal).toBe(true);
-    const e = applyKisAccountOp(r.list, { action: "edit", id: r.id, name: "토스 종합", appKey: "", appSecret: "" }, primary, () => false);
+    const e = applyKisAccountOp(r.list, { action: "edit", id: r.id, name: "토스 종합", appKey: "", appSecret: "" }, () => false);
     expect(e.toReal).toBe(false);
     expect(e.list[0]).toMatchObject({ name: "토스 종합", appKey: "tsck_live_id", appSecret: "sec" });
   });
   it("Client ID·Secret 필수, 계좌번호는 숫자, 같은 계좌 두 번 안 됨", () => {
-    expect(() => applyKisAccountOp([], { action: "add", broker: "toss", name: "A" }, primary, () => false)).toThrow(/Client ID/);
+    expect(() => applyKisAccountOp([], { action: "add", broker: "toss", name: "A" }, () => false)).toThrow(/Client ID/);
     const r = add([], { name: "A", account: "123-4567-8901" });
     expect(r.list[0].account).toBe("12345678901");
     expect(() => add(r.list, { name: "B", account: "12345678901" })).toThrow(/이미/);
@@ -44,7 +44,7 @@ describe("토스 계좌 설정 읽기", () => {
   it("계좌 목록·파일 이름·실전 잠금", () => {
     updateSettings((s) => { s.kis.accounts = [{ id: "toss-abc123", name: "토스", env: "real", broker: "toss", appKey: "id", appSecret: "sec" }]; }, env);
     const u = getUser(OWNER_ID, env)!;
-    expect(kisAccountIds(OWNER_ID, env)).toEqual(["kis", "toss-abc123"]);
+    expect(kisAccountIds(OWNER_ID, env)).toEqual(["toss-abc123"]);
     expect(acctFile("auto.json", "toss-abc123")).toBe("auto.toss-abc123.json");
     expect(tossAccountFor(OWNER_ID, "toss-abc123", env)).toEqual({ clientId: "id", clientSecret: "sec", account: "" });
     expect(tossAccountFor(OWNER_ID, "kis", env)).toBeNull();

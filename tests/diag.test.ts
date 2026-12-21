@@ -96,7 +96,7 @@ describe("점검 내용", () => {
     setPassword("long-password", env);
     const { token } = createDiagToken("c", 1, env);
     updateSettings((s) => {
-      s.kis.real = { appKey: "REALKEY-SECRET-1234", appSecret: "REALSECRET-abcdef", account: "12345678-01" };
+      s.kis.accounts = [{ id: "kis", name: "한투", env: "real", appKey: "REALKEY-SECRET-1234", appSecret: "REALSECRET-abcdef", account: "12345678-01" }];
     }, env);
     updateUser("owner", (u) => { u.totpSecret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"; }, env);
     issueSession(env);

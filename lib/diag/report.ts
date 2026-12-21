@@ -27,7 +27,8 @@ import { passwordConfigured, totpEnabled } from "../settings/auth";
 import { listInvites, listUsers } from "../settings/users";
 import { OWNER_ID } from "../settings/userdir";
 import { dataGate } from "../server/limiter";
-import { configDir, loadSettings, runtimeEnv } from "../settings/store";
+import { configDir, loadSettings } from "../settings/store";
+import { kisAnyEnv } from "../kis/userkeys";
 
 type Env = Record<string, string | undefined>;
 
@@ -86,7 +87,7 @@ export function usersSummary(e: Env = process.env) {
 /** GET /api/diag : 버전·실행 상태·설정 요약·저장된 전략·캐시 */
 export function overview(e: Env = process.env) {
   const s = loadSettings(e);
-  const rt = runtimeEnv(e);
+  const rt = kisAnyEnv({ id: OWNER_ID }, e);
   const keys = (env: "REAL" | "MOCK") => ({
     appKey: has(rt[`KIS_${env}_APP_KEY`]), appSecret: has(rt[`KIS_${env}_APP_SECRET`]), account: has(rt[`KIS_${env}_ACCOUNT`]),
   });

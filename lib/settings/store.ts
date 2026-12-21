@@ -18,17 +18,33 @@ export type DataSource = "naver" | "kis" | "csv" | "synthetic";
 
 export interface KisKeySet { appKey?: string; appSecret?: string; account?: string }
 
-/** 기본 계좌(real·mock) 말고 더 붙인 한국투자증권 계좌. 계좌마다 앱키가 따로 나옴 */
-/** 더 붙인 자동 매매 계좌. broker "toss" 면 appKey·appSecret 은 토스증권 Client ID·Secret, 늘 실전 */
+/** 자동 매매 계좌. broker "toss" 면 appKey·appSecret 은 토스증권 Client ID·Secret, 늘 실전. id "kis" 는 예전 기본 계좌에서 옮긴 것 */
 export interface KisAccount extends KisKeySet { id: string; name: string; env: KisEnvName; broker?: "toss" }
 
 export function cleanKisAccounts(x: unknown): KisAccount[] {
   if (!Array.isArray(x)) return [];
-  return x.filter((a) => a && typeof a.id === "string" && /^(kis|toss)-[a-z0-9]{4,12}$/.test(a.id))
+  return x.filter((a) => a && typeof a.id === "string" && /^(kis|(kis|toss)-[a-z0-9]{4,12})$/.test(a.id))
     .map((a) => {
       const toss = a.id.startsWith("toss-");
       return { id: a.id, name: String(a.name ?? "").slice(0, 30) || (toss ? "토스증권" : "한국투자증권"), env: toss || a.env === "real" ? "real" as const : "mock" as const, appKey: a.appKey, appSecret: a.appSecret, account: a.account, ...(toss ? { broker: "toss" as const } : {}) };
     });
+}
+
+/** 예전 기본 계좌(모의·실전 키 + 주문 대상)를 계좌 목록으로. 주문 대상이던 쪽이 id "kis"(기록 파일 그대로), 다른 쪽은 kis-mock / kis-real */
+export function withLegacyBase(raw: { real?: KisKeySet; mock?: KisKeySet; tradeEnv?: string; accounts?: unknown } | undefined): KisAccount[] {
+  const list = cleanKisAccounts(raw?.accounts);
+  const has = (k?: KisKeySet) => !!(k?.appKey?.trim() || k?.appSecret?.trim() || k?.account?.trim());
+  const first: KisEnvName = raw?.tradeEnv === "real" ? "real" : "mock";
+  const envs = ([first, first === "real" ? "mock" : "real"] as const).filter((env) => has(raw?.[env]));
+  const ids = new Set(list.map((a) => a.id));
+  const moved: KisAccount[] = [];
+  envs.forEach((env, i) => {
+    const id = i === 0 ? "kis" : `kis-${env}`;
+    if (ids.has(id)) return;
+    const k = raw![env]!;
+    moved.push({ id, name: "한국투자증권", env, appKey: k.appKey, appSecret: k.appSecret, account: k.account });
+  });
+  return [...moved, ...list];
 }
 
 export interface BacktestDefaults {
@@ -86,7 +102,7 @@ export interface RealUnlock { at: number; ip?: string }
 export interface Settings {
   version: 1;
   auto: AutoSettings;
-  kis: { real: KisKeySet; mock: KisKeySet; tradeEnv: KisEnvName; orderLimit: OrderLimit; autoLimit: AutoLimit; realUnlock?: RealUnlock; accounts?: KisAccount[] };
+  kis: { orderLimit: OrderLimit; autoLimit: AutoLimit; realUnlock?: RealUnlock; accounts?: KisAccount[] };
   backtest: BacktestDefaults;
   auth: {
     passwordHash?: string; sessionSecret?: string; setupCode?: string;
@@ -107,7 +123,7 @@ export const DEFAULT_BACKTEST: BacktestDefaults = {
 
 export const defaultSettings = (): Settings => ({
   version: 1,
-  kis: { real: {}, mock: {}, tradeEnv: "mock", orderLimit: { ...DEFAULT_ORDER_LIMIT }, autoLimit: { ...DEFAULT_AUTO_LIMIT } },
+  kis: { orderLimit: { ...DEFAULT_ORDER_LIMIT }, autoLimit: { ...DEFAULT_AUTO_LIMIT }, accounts: [] },
   backtest: { ...DEFAULT_BACKTEST },
   auth: {},
   auto: { ...DEFAULT_AUTO },
@@ -128,12 +144,9 @@ function merge(raw: Partial<Settings> | null): Settings {
   return {
     version: 1,
     kis: {
-      real: { ...(raw.kis?.real ?? {}) },
-      mock: { ...(raw.kis?.mock ?? {}) },
-      tradeEnv: raw.kis?.tradeEnv === "real" ? "real" : "mock",
       orderLimit: { ...d.kis.orderLimit, ...(raw.kis?.orderLimit ?? {}) },
       autoLimit: { ...d.kis.autoLimit, ...(raw.kis?.autoLimit ?? {}) },
-      ...(raw.kis?.accounts ? { accounts: cleanKisAccounts(raw.kis.accounts) } : {}),
+      accounts: withLegacyBase(raw.kis as Parameters<typeof withLegacyBase>[0]),
       ...(typeof raw.kis?.realUnlock?.at === "number" ? { realUnlock: { at: raw.kis.realUnlock.at, ip: raw.kis.realUnlock.ip } } : {}),
     },
     backtest: { ...d.backtest, ...(raw.backtest ?? {}) },
@@ -174,14 +187,6 @@ export function updateSettings(fn: (s: Settings) => void, e: Env = process.env):
   return s;
 }
 
-const nonEmpty = (v: string | undefined) => (v && v.trim() ? v.trim() : undefined);
-
-/** 화면에서 바꿀 수 있는 KIS 항목 ↔ 환경변수 이름 */
-export const KIS_FIELDS = {
-  real: { appKey: "KIS_REAL_APP_KEY", appSecret: "KIS_REAL_APP_SECRET", account: "KIS_REAL_ACCOUNT" },
-  mock: { appKey: "KIS_MOCK_APP_KEY", appSecret: "KIS_MOCK_APP_SECRET", account: "KIS_MOCK_ACCOUNT" },
-} as const;
-
 export interface ServerRealLock { open: boolean; at?: number; ownerTotp: boolean }
 
 export function serverRealLock(e: Env = process.env, s: Settings = loadSettings(e)): ServerRealLock {
@@ -189,18 +194,9 @@ export function serverRealLock(e: Env = process.env, s: Settings = loadSettings(
   return { open: !!s.kis.realUnlock && ownerTotp, at: s.kis.realUnlock?.at, ownerTotp };
 }
 
-/** KIS 설정 코드(lib/kis/config.ts)가 읽는 값 묶음 (설정 파일에서) */
+/** KIS 설정 코드(lib/kis/config.ts)가 읽는 값 묶음 중 서버 공용인 실전 잠금만. 키는 계좌마다 kisEnvFor 로 */
 export function runtimeEnv(e: Env = process.env): Env {
-  const s = loadSettings(e);
-  const out: Env = {};
-  for (const env of ["real", "mock"] as const) {
-    for (const [field, name] of Object.entries(KIS_FIELDS[env])) {
-      out[name] = nonEmpty(s.kis[env][field as keyof KisKeySet]);
-    }
-  }
-  out.KIS_TRADE_ENV = s.kis.tradeEnv;
-  out.KIS_ALLOW_REAL_ORDERS = serverRealLock(e, s).open ? "yes" : undefined;
-  return out;
+  return { KIS_ALLOW_REAL_ORDERS: serverRealLock(e).open ? "yes" : undefined };
 }
 
 /** 비밀번호가 아직 없으면 1회용 설정 코드를 만들어 로그와 파일에 남김 (Jenkins 방식) */

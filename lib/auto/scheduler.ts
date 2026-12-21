@@ -5,7 +5,7 @@ import { getUser, listUsers, type User } from "../settings/users";
 import type { Holding } from "../kis/trading";
 import { formatReport, runEvening, type EveningReport } from "./evening";
 import { appendLog, flowsOn, loadPlan, savePlan } from "./store";
-import { autoLimitFor, extraKisAccounts, kisAccountIds, kisAccountName, kisEnvFor } from "../kis/userkeys";
+import { autoLimitFor, kisAccounts, kisAccountIds, kisAccountName, kisEnvFor } from "../kis/userkeys";
 import { tradeEnv } from "../kis/config";
 import { addPoint, flowsAfter, loadPerf, perfFor, savePerf } from "./perf";
 import { notify, notifyMany } from "./telegram";
@@ -58,12 +58,11 @@ export const sessionFor = (m: Market, e: Env = process.env, date?: string): Sess
 };
 const marketsOf = (u: User, e: Env, acct: string): Market[] => { const p = loadPlan(u.id, e, acct); return p ? planMarkets(p) : ["KR"]; };
 
-/** 운용이 있는 계좌만 (기본 계좌는 예전처럼 늘 봄) */
-const planAccounts = (u: User, e: Env): string[] => kisAccountIds(u.id, e).filter((a) => a === KIS_ID || !!loadPlan(u.id, e, a));
+const planAccounts = (u: User, e: Env): string[] => kisAccountIds(u.id, e).filter((a) => !!loadPlan(u.id, e, a));
 
 /** 계좌가 둘 이상이면 알림 앞에 계좌 이름 */
 export function tagFor(u: User, acct: string, e: Env = process.env): string {
-  return extraKisAccounts(u.id, e).length || loadAccounts(u.id, e).length ? `〔${kisAccountName(u.id, acct, e)}〕\n` : "";
+  return kisAccounts(u.id, e).length + loadAccounts(u.id, e).length > 1 ? `〔${kisAccountName(u.id, acct, e)}〕\n` : "";
 }
 const notifyAcct = (u: User, acct: string, text: string, e: Env) => notify(u.id, `${tagFor(u, acct, e)}${text}`, e)
   .catch((err) => { console.error(`[auto] ${u.id} 알림 실패: ${(err as Error).message}`); return false; });

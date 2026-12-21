@@ -24,8 +24,6 @@ export default function SettingsPage() {
   const [bt, setBt] = useState({ source: "naver" as DataSource, cash: "", commission: "", slippage: "", sellTax: "", usCommission: "", usFx: "", universeSize: "", targetCagr: "", maxDrawdown: "" });
   const [limit, setLimit] = useState({ perOrder: "", perDay: "" });
   const [alim, setAlim] = useState({ realBudget: "", maxLoss: "" });
-  const [realConfirm, setRealConfirm] = useState(false);
-  const [realOtp, setRealOtp] = useState("");
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [unlockOtp, setUnlockOtp] = useState("");
   const [pw, setPw] = useState({ current: "", next: "", next2: "" });
@@ -110,7 +108,6 @@ export default function SettingsPage() {
 
   if (!view) return <>{header}<main className="settings">{error ? <div className="error">{error}</div> : <p className="help">불러오는 중…</p>}</main></>;
 
-  const trade = view.kis.tradeEnv;
   const isOwner = view.scope !== "member";
   const lock = view.realLock;
   const sl = view.serverLock;
@@ -118,7 +115,7 @@ export default function SettingsPage() {
     <div style={{ marginTop: 12 }}>
       <p className="help" style={{ margin: 0 }}>
         실전 주문 잠금: {view.realOrdersAllowed ? <span className="badge ok">해제됨</span> : <span className="badge no">잠김</span>}
-        <Info>실전 주문은 &apos;실전&apos; 선택과 잠금 해제가 모두 있어야 나갑니다. 풀 때는 2단계 인증 코드가 필요하고, 잠글 때는 코드 없이 바로 잠깁니다. 2단계 인증을 끄면 자동으로 다시 잠깁니다.</Info>
+        <Info>실전 계좌의 주문은 이 잠금이 풀려 있어야 나갑니다. 풀 때는 2단계 인증 코드가 필요하고, 잠글 때는 코드 없이 바로 잠깁니다. 2단계 인증을 끄면 자동으로 다시 잠깁니다.</Info>
       </p>
       {view.realOrdersAllowed ? (
         <div className="btns" style={{ marginTop: 8 }}>
@@ -131,7 +128,7 @@ export default function SettingsPage() {
         <button style={{ marginTop: 8 }} onClick={() => setUnlockOpen(true)}>실전 주문 잠금 풀기</button>
       ) : (
         <div className="error" style={{ marginTop: 8 }}>
-          잠금을 풀면 &apos;실전&apos;을 고른 계정과 실전 자동 매매에서 <b>실제 돈으로 주문</b>이 나갑니다.
+          잠금을 풀면 실전 계좌의 자동 매매에서 <b>실제 돈으로 주문</b>이 나갑니다.
           <label className="f" style={{ marginTop: 8, maxWidth: 220 }}>2단계 인증 코드
             <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={unlockOtp} onChange={(e) => setUnlockOtp(e.target.value.replace(/\D/g, ""))} placeholder="인증 앱의 6자리" />
           </label>
@@ -144,25 +141,9 @@ export default function SettingsPage() {
     </div>
   );
 
-  const tradeCard = (
+  const realCard = (
     <div className="card">
-      <h2>주문 대상</h2>
-      <div className="seg">
-        <button className={trade.value === "mock" ? "on" : ""} onClick={() => { setRealConfirm(false); save({ kis: { tradeEnv: "mock" } }, "모의투자로 바꿨습니다"); }}>모의투자</button>
-        <button className={trade.value === "real" ? "on" : ""} onClick={() => setRealConfirm(true)}>실전</button>
-      </div>
-      {realConfirm && trade.value !== "real" && (
-        <div className="error" style={{ marginTop: 10 }}>
-          실전으로 바꾸면 주문 화면의 주문이 <b>실제 돈으로 체결</b>됩니다.
-          <label className="f" style={{ marginTop: 8, maxWidth: 220 }}>2단계 인증 코드
-            <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={realOtp} onChange={(e) => setRealOtp(e.target.value.replace(/\D/g, ""))} placeholder="인증 앱의 6자리" />
-          </label>
-          <div className="btns" style={{ marginTop: 8 }}>
-            <button disabled={realOtp.length !== 6} onClick={async () => { const ok = await save({ kis: { tradeEnv: "real" }, otp: realOtp }, "실전으로 바꿨습니다"); setRealOtp(""); if (ok) setRealConfirm(false); }}>실전으로 바꾸기</button>
-            <button onClick={() => { setRealConfirm(false); setRealOtp(""); }}>취소</button>
-          </div>
-        </div>
-      )}
+      <h2>실전 주문</h2>
       {isOwner ? serverLockBox : (
         <>
           <p className="help" style={{ marginTop: 10 }}>
@@ -173,7 +154,7 @@ export default function SettingsPage() {
             <li>관리자(owner)의 실전 허용: {lock?.granted ? "받음" : "아직 — 관리자에게 요청하세요"}</li>
             <li>내 계정의 2단계 인증: {lock?.totp ? "켜짐" : "꺼짐 — 아래 보안 칸에서 켜세요"}</li>
           </ul>
-          <p className="help">셋 다 되고 &apos;실전&apos;을 골라야 실제 돈으로 주문이 나갑니다.</p>
+          <p className="help">셋 다 되어야 실전 계좌에서 실제 돈으로 주문이 나갑니다.</p>
         </>
       )}
       <h2 style={{ marginTop: 16 }}>실전 주문 금액 상한<Info>실전 주문에만 적용 · 0 = 제한 없음</Info></h2>
@@ -208,8 +189,8 @@ export default function SettingsPage() {
           <p className="desc"><b>{auth.user.name}</b> (<code>{auth.user.id}</code>) · {auth.user.role === "admin" ? "관리자" : "일반 사용자"}</p>
         </div>
         <div className="wide section"><h2>내 설정</h2></div>
-        <KisAccountsCard base={{ mock: view.kis.mock, real: view.kis.real }} accounts={view.kisAccounts ?? []} onChanged={(m) => { refresh(); flash(m); }} />
-        {tradeCard}
+        <KisAccountsCard accounts={view.kisAccounts ?? []} onChanged={(m) => { refresh(); flash(m); }} />
+        {realCard}
         {pwCard()}
         <SecurityCard />
         {auth.user.role === "admin" && (<>
@@ -229,9 +210,9 @@ export default function SettingsPage() {
         {(error || saved) && <div className="wide">{error ? <div className="error">{error}</div> : <span className="saved">✓ {saved}</span>}</div>}
 
         <div className="wide section"><h2>내 설정</h2></div>
-        <KisAccountsCard base={{ mock: view.kis.mock, real: view.kis.real }} accounts={view.kisAccounts ?? []} onChanged={(m) => { refresh(); flash(m); }} />
+        <KisAccountsCard accounts={view.kisAccounts ?? []} onChanged={(m) => { refresh(); flash(m); }} />
 
-        {tradeCard}
+        {realCard}
 
         {pwCard()}
 
@@ -278,11 +259,11 @@ export default function SettingsPage() {
             <thead><tr><th>항목</th><th>어디서</th><th>이유</th></tr></thead>
             <tbody>
               <tr><td>앱키·앱시크릿·계좌번호</td><td>화면</td><td>NAS 안의 파일(<code>nas/cache/config/settings.json</code>, 권한 600)에 저장됩니다. 화면에는 다시 보여주지 않고(끝 4자리만) 바꾸거나 지우기만 됩니다.</td></tr>
-              <tr><td>주문 대상(모의/실전), 실전 주문 금액 상한, 백테스트 기본값</td><td>화면</td><td>자주 바꾸고 비밀값이 아닙니다.</td></tr>
+              <tr><td>자동 매매 계좌, 실전 주문 금액 상한, 백테스트 기본값</td><td>화면</td><td>자주 바꾸고 비밀값이 아닙니다.</td></tr>
               <tr><td>관리자 비밀번호</td><td>화면</td><td>scrypt 해시로만 저장합니다. 처음 만들 때는 컨테이너 로그에 나온 설정 코드가 있어야 해서, 남이 먼저 접속해 비밀번호를 정할 수 없습니다.</td></tr>
               <tr><td>2단계 인증</td><td>화면</td><td>인증 앱 키는 NAS 설정 파일에만 저장됩니다. 휴대폰을 잃어버리면 NAS 파일(<code>disable-2fa.txt</code>)로만 끌 수 있습니다.</td></tr>
               <tr><td>점검 키</td><td>화면</td><td>읽기 전용 점검 API(/api/diag)에만 쓰이고 주문·설정 변경에는 쓸 수 없습니다. 해시만 저장하고 기간이 지나면 저절로 막힙니다.</td></tr>
-              <tr><td><b>실전 주문 잠금 해제</b>, 주문 대상을 실전으로</td><td>화면 + 2단계 인증</td><td>비밀번호만 새서는 실제 돈이 나가지 않게, 켤 때마다 인증 앱 코드를 다시 확인합니다. 2단계 인증이 꺼지면 잠금이 다시 걸립니다.</td></tr>
+              <tr><td><b>실전 주문 잠금 해제</b>, 실전 계좌 붙이기</td><td>화면 + 2단계 인증</td><td>비밀번호만 새서는 실제 돈이 나가지 않게, 켤 때마다 인증 앱 코드를 다시 확인합니다. 2단계 인증이 꺼지면 잠금이 다시 걸립니다.</td></tr>
               <tr><td>포트, 실행 사용자(PUID/PGID)</td><td>docker-compose</td><td>컨테이너가 뜨기 전에 정해져야 하는 값이라 앱이 바꿀 수 없습니다.</td></tr>
             </tbody>
           </table>

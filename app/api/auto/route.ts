@@ -32,9 +32,9 @@ export const maxDuration = 300;
 // 시세를 새로 받느라 오래 걸릴 수 있어 작업으로 돌림 (프록시 60초 제한)
 const runJobs = namedJobs<EveningReport>("auto-run");
 
-/** 요청의 계좌 id (없으면 기본 계좌). 내 계좌가 아니면 에러 */
+/** 요청의 계좌 id (없으면 첫 계좌). 내 계좌가 아니면 에러 */
 function acctOf(userId: string, raw: unknown): string {
-  const id = String(raw ?? "").trim() || KIS_ID;
+  const id = String(raw ?? "").trim() || kisAccountIds(userId)[0] || KIS_ID;
   if (!kisAccountIds(userId).includes(id)) throw new Error("그 계좌를 찾지 못했습니다.");
   return id;
 }
@@ -179,7 +179,7 @@ export async function POST(req: Request) {
         const ip = clientIp(req);
         if (loginBlockedFor(ip, Date.now(), user.id) > 0) return NextResponse.json({ error: "여러 번 틀려서 잠겼습니다. 잠시 뒤에 다시 하세요." }, { status: 429 });
         if (!checkPassword(String(body.password ?? ""), process.env, user.id)) { recordFail(ip, Date.now(), user.id); return NextResponse.json({ error: "비밀번호가 틀렸습니다." }, { status: 401 }); }
-        if (tradeEnv(kisEnvFor(user, process.env, acct)) !== "real") return NextResponse.json({ error: acct === KIS_ID ? "주문 계좌가 모의투자입니다. 먼저 설정에서 주문 대상을 실전으로 바꾸세요." : "이 계좌는 모의투자 계좌입니다." }, { status: 400 });
+        if (tradeEnv(kisEnvFor(user, process.env, acct)) !== "real") return NextResponse.json({ error: "이 계좌는 모의투자 계좌입니다." }, { status: 400 });
         checkTradeReady(user, process.env, acct); // 실전 잠금이 걸려 있으면 이유와 함께 오류
         const at = new Date().toISOString();
         // updatedAt 은 그대로 두어 이미 한 계산을 다음 주문에 그대로 씀

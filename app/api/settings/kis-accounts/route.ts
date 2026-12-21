@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * 자동 매매 계좌(한국투자증권·토스증권) 더 붙이기. { action: "add" | "edit" | "delete", id?, name, env, appKey, appSecret, account, otp? }
+ * 자동 매매 계좌(한국투자증권·토스증권) 붙이기. { action: "add" | "edit" | "delete", id?, name, env, appKey, appSecret, account, otp? }
  * 실전 계좌를 새로 넣거나 실전으로 바꿀 때는 2단계 인증 코드가 필요
  */
 export async function POST(req: Request) {
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   const owner = user.id === OWNER_ID;
   const kis = owner ? loadSettings().kis : loadUserKis(user.id);
   let r;
-  try { r = applyKisAccountOp(kis.accounts ?? [], body, kis, (id) => !!loadPlan(user.id, process.env, id)); }
+  try { r = applyKisAccountOp(kis.accounts ?? [], body, (id) => !!loadPlan(user.id, process.env, id)); }
   catch (e) { return NextResponse.json({ error: (e as Error).message }, { status: 400 }); }
   if (r.toReal) {
     const err = stepUpError(req, user.id, body.otp);

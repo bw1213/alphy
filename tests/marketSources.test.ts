@@ -42,9 +42,9 @@ describe("설정에서 출처 고르기", () => {
 
   it("토스 키가 있으면 토스증권 먼저, 없으면 한국투자증권만", () => {
     expect(marketSources(env)).toEqual([]);
-    updateSettings((s) => { s.kis.real = { appKey: "kis-key", appSecret: "kis-sec" }; }, env);
+    updateSettings((s) => { s.kis.accounts = [{ id: "kis", name: "한투", env: "real", appKey: "kis-key", appSecret: "kis-sec" }]; }, env);
     expect(marketSources(env).map((s) => s.id)).toEqual(["kis"]);
-    updateSettings((s) => { s.kis.accounts = [{ id: "toss-abc123", name: "토스", env: "real", broker: "toss", appKey: "tid", appSecret: "tsec" }]; }, env);
+    updateSettings((s) => { s.kis.accounts = [...s.kis.accounts!, { id: "toss-abc123", name: "토스", env: "real", broker: "toss", appKey: "tid", appSecret: "tsec" }]; }, env);
     expect(marketSources(env).map((s) => s.id)).toEqual(["toss", "kis"]);
   });
   it("계좌 id 로 증권사 연결 고르기", () => {

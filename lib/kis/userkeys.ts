@@ -9,20 +9,20 @@
  *   1) 서버 전체 잠금 해제 (owner 가 설정 화면에서 2단계 인증으로)
  *   2) owner 가 그 사람에게 "실전 허용" (설정 → 사용자)
  *   3) 본인이 2단계 인증을 켜 둠
- *   4) 본인 설정에서 주문 대상을 실전으로 (2단계 인증 코드 필요)
+ *   4) 실전 계좌를 붙임 (2단계 인증 코드 필요)
  */
 import fs from "fs";
 import path from "path";
-import { DEFAULT_AUTO_LIMIT, DEFAULT_ORDER_LIMIT, loadSettings, serverRealLock, type AutoLimit, runtimeEnv, type KisEnvName, type KisKeySet, type OrderLimit, type Settings, type KisAccount, cleanKisAccounts } from "../settings/store";
+import { DEFAULT_AUTO_LIMIT, DEFAULT_ORDER_LIMIT, loadSettings, serverRealLock, type AutoLimit, type OrderLimit, type Settings, type KisAccount, withLegacyBase } from "../settings/store";
 import { open, seal } from "../settings/secretbox";
 import { ensureUserDir, isTossId, KIS_ID, OWNER_ID, userDir } from "../settings/userdir";
 import type { User } from "../settings/users";
 
 type Env = Record<string, string | undefined>;
 
-export interface UserKis { real: KisKeySet; mock: KisKeySet; tradeEnv: KisEnvName; orderLimit: OrderLimit; autoLimit: AutoLimit; accounts?: KisAccount[] }
+export interface UserKis { orderLimit: OrderLimit; autoLimit: AutoLimit; accounts?: KisAccount[] }
 
-export const emptyUserKis = (): UserKis => ({ real: {}, mock: {}, tradeEnv: "mock", orderLimit: { ...DEFAULT_ORDER_LIMIT }, autoLimit: { ...DEFAULT_AUTO_LIMIT } });
+export const emptyUserKis = (): UserKis => ({ orderLimit: { ...DEFAULT_ORDER_LIMIT }, autoLimit: { ...DEFAULT_AUTO_LIMIT }, accounts: [] });
 
 const file = (user: string, e: Env) => path.join(userDir(user, e), "kis.json");
 
@@ -30,14 +30,12 @@ const file = (user: string, e: Env) => path.join(userDir(user, e), "kis.json");
 export function loadUserKis(user: string, e: Env = process.env): UserKis {
   let raw: string;
   try { raw = fs.readFileSync(file(user, e), "utf8"); } catch { return emptyUserKis(); }
-  const j = JSON.parse(open(JSON.parse(raw).sealed, e)) as Partial<UserKis>;
+  const j = JSON.parse(open(JSON.parse(raw).sealed, e)) as Partial<UserKis> & Parameters<typeof withLegacyBase>[0];
   const d = emptyUserKis();
   return {
-    real: { ...(j.real ?? {}) }, mock: { ...(j.mock ?? {}) },
-    tradeEnv: j.tradeEnv === "real" ? "real" : "mock",
-    orderLimit: { ...d.orderLimit, ...(j.orderLimit ?? {}) },
-    autoLimit: { ...d.autoLimit, ...(j.autoLimit ?? {}) },
-    ...(j.accounts ? { accounts: cleanKisAccounts(j.accounts) } : {}),
+    orderLimit: { ...d.orderLimit, ...(j?.orderLimit ?? {}) },
+    autoLimit: { ...d.autoLimit, ...(j?.autoLimit ?? {}) },
+    accounts: withLegacyBase(j),
   };
 }
 
@@ -68,50 +66,47 @@ export function realLock(u: Pick<User, "id" | "realOrders" | "totpSecret">, e: E
 
 const v = (s?: string) => (s && s.trim() ? s.trim() : undefined);
 
-/** 기본 계좌 말고 더 붙인 한국투자증권 계좌들 */
-export function extraKisAccounts(user: string, e: Env = process.env): KisAccount[] {
+/** 그 사람의 자동 매매 계좌들 (한국투자증권·토스증권) */
+export function kisAccounts(user: string, e: Env = process.env): KisAccount[] {
   return (user === OWNER_ID ? loadSettings(e).kis.accounts : loadUserKis(user, e).accounts) ?? [];
 }
 
-/** 자동 매매에 쓸 수 있는 계좌 id: 기본 계좌 + 더 붙인 계좌 */
 export function kisAccountIds(user: string, e: Env = process.env): string[] {
-  return [KIS_ID, ...extraKisAccounts(user, e).map((a) => a.id)];
+  return kisAccounts(user, e).map((a) => a.id);
 }
 
 export function kisAccountName(user: string, acct: string, e: Env = process.env): string {
-  if (acct === KIS_ID) return "한국투자증권";
-  return extraKisAccounts(user, e).find((a) => a.id === acct)?.name ?? acct;
+  return kisAccounts(user, e).find((a) => a.id === acct)?.name ?? acct;
 }
 
 /** 토스증권 계좌의 Client ID·Secret·계좌번호. 토스 계좌가 아니거나 키가 없으면 null */
 export function tossAccountFor(user: string, acct: string | undefined, e: Env = process.env): { clientId: string; clientSecret: string; account: string } | null {
   if (!isTossId(acct)) return null;
-  const a = extraKisAccounts(user, e).find((x) => x.id === acct && x.broker === "toss");
+  const a = kisAccounts(user, e).find((x) => x.id === acct && x.broker === "toss");
   const clientId = v(a?.appKey), clientSecret = v(a?.appSecret);
   return clientId && clientSecret ? { clientId, clientSecret, account: v(a?.account) ?? "" } : null;
 }
 
-/** lib/kis/config.ts 함수들에 넘길 값 묶음 (그 사람의 키·주문 대상·실전 잠금). acct 는 더 붙인 계좌 id */
+/** lib/kis/config.ts 함수들에 넘길 값 묶음 (그 계좌의 키·모의/실전·실전 잠금). 없는 계좌면 키 없는 묶음 */
 export function kisEnvFor(u: Pick<User, "id" | "realOrders" | "totpSecret">, e: Env = process.env, acct: string = KIS_ID): Env {
-  if (acct !== KIS_ID) {
-    const a = extraKisAccounts(u.id, e).find((x) => x.id === acct);
-    if (!a) throw new Error("그 계좌를 찾지 못했습니다. 설정 화면에서 확인하세요.");
-    if (a.broker === "toss") return { KIS_TRADE_ENV: "real", KIS_ALLOW_REAL_ORDERS: realLock(u, e).open ? "yes" : undefined };
-    const P = a.env === "real" ? "KIS_REAL_" : "KIS_MOCK_";
-    return {
-      [`${P}APP_KEY`]: v(a.appKey), [`${P}APP_SECRET`]: v(a.appSecret), [`${P}ACCOUNT`]: v(a.account),
-      KIS_TRADE_ENV: a.env,
-      KIS_ALLOW_REAL_ORDERS: realLock(u, e).open ? "yes" : undefined,
-    };
-  }
-  if (u.id === OWNER_ID) return runtimeEnv(e);
-  const k = loadUserKis(u.id, e);
+  const a = kisAccounts(u.id, e).find((x) => x.id === acct);
+  const allow = realLock(u, e).open ? "yes" : undefined;
+  if (!a) return { KIS_TRADE_ENV: "mock", KIS_ALLOW_REAL_ORDERS: allow };
+  if (a.broker === "toss") return { KIS_TRADE_ENV: "real", KIS_ALLOW_REAL_ORDERS: allow };
+  const P = a.env === "real" ? "KIS_REAL_" : "KIS_MOCK_";
   return {
-    KIS_REAL_APP_KEY: v(k.real.appKey), KIS_REAL_APP_SECRET: v(k.real.appSecret), KIS_REAL_ACCOUNT: v(k.real.account),
-    KIS_MOCK_APP_KEY: v(k.mock.appKey), KIS_MOCK_APP_SECRET: v(k.mock.appSecret), KIS_MOCK_ACCOUNT: v(k.mock.account),
-    KIS_TRADE_ENV: k.tradeEnv,
-    KIS_ALLOW_REAL_ORDERS: realLock(u, e).open ? "yes" : undefined,
+    [`${P}APP_KEY`]: v(a.appKey), [`${P}APP_SECRET`]: v(a.appSecret), [`${P}ACCOUNT`]: v(a.account),
+    KIS_TRADE_ENV: a.env,
+    KIS_ALLOW_REAL_ORDERS: allow,
   };
+}
+
+/** 계좌와 상관없는 조회(배당·점검)용: 그 사람의 첫 실전·첫 모의 한국투자증권 계좌 키를 한 묶음으로 */
+export function kisAnyEnv(u: Pick<User, "id" | "realOrders" | "totpSecret">, e: Env = process.env): Env {
+  const list = kisAccounts(u.id, e).filter((a) => a.broker !== "toss");
+  const pick = (env: "real" | "mock") => list.find((a) => a.env === env && v(a.appKey) && v(a.appSecret));
+  const real = pick("real"), mock = pick("mock");
+  return { ...(mock ? kisEnvFor(u, e, mock.id) : {}), ...(real ? kisEnvFor(u, e, real.id) : {}), KIS_TRADE_ENV: list[0]?.env ?? "mock", KIS_ALLOW_REAL_ORDERS: realLock(u, e).open ? "yes" : undefined };
 }
 
 export function orderLimitFor(user: string, e: Env = process.env): OrderLimit {

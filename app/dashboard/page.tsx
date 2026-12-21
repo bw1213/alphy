@@ -25,8 +25,6 @@ interface DashState {
   points: Record<string, Snapshot[]>;
   flows: Record<string, Flow[]>;
   retFlows?: Record<string, Flow[]>;
-  kis: { view: KisView | null; plan: { label: string; enabled: boolean; market: "KR" | "US" } | null; last: Last | null } | null;
-  kisId: string;
   kisMore?: { id: string; name: string; broker?: string; view: KisView | null; plan: { label: string; enabled: boolean; market: "KR" | "US" } | null; last: Last | null }[];
   manual: { id: string; name: string; broker: string; cash: number; positions: ManualPosition[]; plan: { label: string; enabled: boolean } | null; last: Last | null }[];
   trades: ManualTrade[];
@@ -144,7 +142,7 @@ export default function DashboardPage() {
   const all = useMemo<Acct[]>(() => {
     if (!st) return [];
     const out: Acct[] = [];
-    const kisAccts = [...(st.kis ? [{ id: st.kisId, name: "한국투자증권", broker: "한국투자증권", ...st.kis }] : []), ...(st.kisMore ?? [])];
+    const kisAccts = st.kisMore ?? [];
     for (const k of kisAccts) {
       const v = k.view;
       out.push({
@@ -298,7 +296,7 @@ export default function DashboardPage() {
   if (auth && !auth.loggedIn) return <main className="app"><Login auth={auth} title="로그인" onDone={() => fetchAuth().then((a) => { setAuth(a); load(); })} /></main>;
 
   const axis = { tick: { fill: c.t2, fontSize: 11 }, stroke: c.grid };
-  const autoAccts = st ? [...(st.kis ? [st.kis] : []), ...(st.kisMore ?? [])] : [];
+  const autoAccts = st?.kisMore ?? [];
   const autoCount = autoAccts.length;
   const viewAt = autoAccts.map((k) => k.view?.at).filter((x): x is string => !!x).sort().at(-1);
   const lastDate = st ? Object.values(st.points).flatMap((l) => l.map((p) => p.date)).sort().at(-1) : undefined;
@@ -316,7 +314,7 @@ export default function DashboardPage() {
         </div>
         {error && <div className="error">{error}</div>}
         {warn.map((w, i) => <p key={i} className="help" style={{ margin: 0 }}>※ {w}</p>)}
-        {st?.kis?.view?.note && <p className="help" style={{ margin: 0 }}>※ {st.kis.view.note}</p>}
+        {autoAccts.filter((a) => a.view?.note).map((a) => <p key={a.id} className="help" style={{ margin: 0 }}>※ {a.name}: {a.view!.note}</p>)}
 
         {st && all.length > 1 && (
           <div role="group" aria-label="볼 계좌" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>

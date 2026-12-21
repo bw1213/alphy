@@ -554,7 +554,7 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
               <>
                 <p className="help" style={{ marginTop: 0 }}>여기서 확인하기 전에는 실전 계좌로 자동 주문하지 않습니다. 전략·금액을 바꾸면 다시 확인합니다.</p>
                 <ul style={{ fontSize: 13, paddingLeft: 18, margin: "0 0 10px", lineHeight: 1.8 }}>
-                  <li>{st.account === "real" ? "✓" : "○"} 주문 계좌: {st.account === "real" ? "실전" : <>모의투자 (<a href="/settings">설정</a>에서 {acct === "kis" ? "주문 대상을 실전으로" : "이 계좌를 실전 계좌로"})</>}</li>
+                  <li>{st.account === "real" ? "✓" : "○"} 주문 계좌: {st.account === "real" ? "실전" : <>모의투자 (<a href="/settings">설정</a>에서 이 계좌를 실전 계좌로)</>}</li>
                   <li>{st.account === "real" && !st.real.lock ? "✓" : "○"} 실전 주문 잠금: {st.account !== "real" ? "주문 계좌를 실전으로 바꾸면 확인합니다" : st.real.lock ?? "풀려 있음"}</li>
                   <li>{st.real.mockDays >= 5 ? "✓" : "○"} 모의투자로 자동 주문이 체결된 날: {st.real.mockDays}일 (5일 이상 권장)</li>
                   <li>{st.real.telegram ? "✓" : "○"} 텔레그램 알림: {st.real.telegram ? "연결됨" : "연결 안 됨 (권장)"}</li>

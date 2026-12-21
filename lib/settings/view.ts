@@ -7,9 +7,6 @@ type Env = Record<string, string | undefined>;
 export interface FieldView { set: boolean; hint?: string }
 export interface KisAccountView { id: string; name: string; env: KisEnvName; broker?: "toss"; appKey: FieldView; appSecret: FieldView; account: FieldView }
 export interface SettingsView {
-  kis: Record<KisEnvName, { appKey: FieldView; appSecret: FieldView; account: FieldView }> & {
-    tradeEnv: { value: KisEnvName };
-  };
   kisAccounts: KisAccountView[];
   realOrdersAllowed: boolean;
   orderLimit: OrderLimit;
@@ -37,13 +34,7 @@ export const kisAccountsView = (list: KisAccount[] = []): KisAccountView[] =>
   }));
 
 export function settingsView(s: Settings, e: Env = process.env): SettingsView {
-  const field = (env: KisEnvName, f: keyof KisKeySet): FieldView => keyField(s.kis[env][f], f);
-  const one = (env: KisEnvName) => ({ appKey: field(env, "appKey"), appSecret: field(env, "appSecret"), account: field(env, "account") });
   return {
-    kis: {
-      real: one("real"), mock: one("mock"),
-      tradeEnv: { value: s.kis.tradeEnv === "real" ? "real" : "mock" },
-    },
     kisAccounts: kisAccountsView(s.kis.accounts),
     realOrdersAllowed: serverRealLock(e, s).open,
     orderLimit: s.kis.orderLimit,
@@ -55,7 +46,7 @@ export function settingsView(s: Settings, e: Env = process.env): SettingsView {
 
 /** 화면에서 보내는 변경. 항목이 없으면 그대로, "" 이면 지움 */
 export interface SettingsPatch {
-  kis?: Partial<Record<KisEnvName, Partial<Record<keyof KisKeySet, string>>>> & { tradeEnv?: KisEnvName; orderLimit?: Partial<OrderLimit>; autoLimit?: Partial<AutoLimit> };
+  kis?: { orderLimit?: Partial<OrderLimit>; autoLimit?: Partial<AutoLimit> };
   backtest?: Partial<BacktestDefaults>;
 }
 
@@ -70,21 +61,6 @@ function num(v: unknown, label: string, min: number, max: number): number {
 /** 변경을 검증해서 s 에 적용 (잘못된 값이면 에러, s 는 그대로) */
 export function applyPatch(s: Settings, p: SettingsPatch): Settings {
   const next = structuredClone(s);
-  for (const env of ["real", "mock"] as const) {
-    const part = p.kis?.[env];
-    if (!part) continue;
-    for (const f of ["appKey", "appSecret", "account"] as const) {
-      if (part[f] === undefined) continue;
-      const v = String(part[f] ?? "").trim();
-      if (v.length > 500) throw new Error("값이 너무 깁니다.");
-      if (f === "account" && v && !parseAccount(v)) throw new Error(`${env === "real" ? "실전" : "모의투자"} 계좌번호는 12345678-01 형식입니다.`);
-      if (v) next.kis[env][f] = v; else delete next.kis[env][f];
-    }
-  }
-  if (p.kis?.tradeEnv !== undefined) {
-    if (p.kis.tradeEnv !== "real" && p.kis.tradeEnv !== "mock") throw new Error("주문 대상은 mock 또는 real 입니다.");
-    next.kis.tradeEnv = p.kis.tradeEnv;
-  }
   const ol = p.kis?.orderLimit;
   if (ol) {
     if (ol.perOrder !== undefined) next.kis.orderLimit.perOrder = Math.round(num(ol.perOrder, "1회 주문 상한", 0, 1e12));
