@@ -342,6 +342,36 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
   const nameOf = useNameOf(picked?.universe?.mode === "list" ? splitCodes(picked.universe.tickers) : []);
   const isCycle = !!picked?.cycle;
 
+  const logRow = (r: EveningReport, i: number) => (
+    <div key={r.runDate + r.trigger + i} style={{ borderTop: i > 1 ? "1px solid var(--border)" : "none", paddingTop: i > 1 ? 8 : 0 }}>
+      <button style={{ width: "100%", textAlign: "left", display: "flex", gap: 8 }} onClick={() => setOpen(open === i ? -1 : i)}>
+        <b>{r.runDate}</b> {r.trigger === "manual" ? "직접" : "자동"} · {r.label} ·{" "}
+        {r.status === "ok" ? `주문 ${r.orders.length}건, 매도 기준 ${r.sellLevels.length}개` : r.status === "holiday" ? (r.noData ? "새 시세 없음" : "휴장") : "오류"}
+      </button>
+      {open === i && <div style={{ marginTop: 8 }}><Report r={r} /></div>}
+    </div>
+  );
+  const dayRow = (d: MorningDay) => (
+    <details key={d.date + (d.market ?? "")} open={d.date === st?.today} style={{ borderTop: "1px solid var(--border)", padding: "8px 0" }}>
+      <summary style={{ cursor: "pointer", fontSize: 13 }}><b>{d.date}</b>{d.market === "US" ? " 미국" : ""} · {d.env === "real" ? "실전" : "모의"} · {({ placed: "진행 중", buying: "매도 체결 기다림", done: "끝남", skipped: "주문 안 함", stopped: "긴급 정지" } as const)[d.phase]}{d.reason ? ` · ${d.reason}` : ""}</summary>
+      {d.items.length > 0 && (
+        <div className="tablewrap" style={{ marginTop: 6 }}><table>
+          <thead><tr><th>구분</th><th>종목</th><th>수량</th><th>상태</th><th>체결</th></tr></thead>
+          <tbody>{d.items.map((it, i) => (
+            <tr key={i}>
+              <td style={{ color: it.side === "buy" ? "var(--bad)" : "var(--accent)" }}>{it.side === "buy" ? "매수" : "매도"}</td>
+              <td>{it.name} <span className="help">{it.ticker}</span>{it.note ? <div className="help">{it.note}</div> : null}</td>
+              <td>{it.qty}주</td>
+              <td>{ST[it.status]}{it.error ? <div className="help">{it.error}</div> : null}</td>
+              <td>{it.filledQty > 0 ? `${it.filledQty}주 · ${money(d.market, it.avgPrice)}` : ""}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      {d.log.length > 0 && <ul className="help" style={{ margin: "6px 0 0", paddingLeft: 18 }}>{d.log.slice(-8).map((l, i) => <li key={i}>{l}</li>)}</ul>}
+    </details>
+  );
+
   if (auth && !auth.loggedIn) return <main className="app"><Login auth={auth} title="로그인" onDone={() => fetchAuth().then((a) => { setAuth(a); load(); })} /></main>;
 
   return (
@@ -473,15 +503,13 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
               : st?.lastEvening && <p className="help" style={{ marginTop: 0 }}>마지막 자동 계산: {st.lastEvening.date} ({st.lastEvening.done ? "완료" : `시도 ${st.lastEvening.attempts}번`})</p>}
             {!st?.log.length ? <p className="help">아직 계산 기록이 없습니다.</p> : (
               <div style={{ display: "grid", gap: 8 }}>
-                {st.log.map((r, i) => (
-                  <div key={r.runDate + r.trigger + i} style={{ borderTop: i ? "1px solid var(--border)" : "none", paddingTop: i ? 8 : 0 }}>
-                    <button style={{ width: "100%", textAlign: "left", display: "flex", gap: 8 }} onClick={() => setOpen(open === i ? -1 : i)}>
-                      <b>{r.runDate}</b> {r.trigger === "manual" ? "직접" : "자동"} · {r.label} ·{" "}
-                      {r.status === "ok" ? `주문 ${r.orders.length}건, 매도 기준 ${r.sellLevels.length}개` : r.status === "holiday" ? (r.noData ? "새 시세 없음" : "휴장") : "오류"}
-                    </button>
-                    {open === i && <div style={{ marginTop: 8 }}><Report r={r} /></div>}
-                  </div>
-                ))}
+                {logRow(st.log[0], 0)}
+                {st.log.length > 1 && (
+                  <details style={{ borderTop: "1px solid var(--border)", paddingTop: 8 }}>
+                    <summary className="help" style={{ cursor: "pointer" }}>지난 계산 {st.log.length - 1}건</summary>
+                    <div style={{ display: "grid", gap: 8, marginTop: 8 }}>{st.log.slice(1).map((r, k) => logRow(r, k + 1))}</div>
+                  </details>
+                )}
               </div>
             )}
           </div>
@@ -500,26 +528,21 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
                 )}
               </span>
             </h2>
-            {!st?.days.length ? <p className="help">아직 주문 기록이 없습니다.</p> : st.days.slice(0, 6).map((d) => (
-              <details key={d.date + (d.market ?? "")} open={d.date === st.today} style={{ borderTop: "1px solid var(--border)", padding: "8px 0" }}>
-                <summary style={{ cursor: "pointer", fontSize: 13 }}><b>{d.date}</b>{d.market === "US" ? " 미국" : ""} · {d.env === "real" ? "실전" : "모의"} · {({ placed: "진행 중", buying: "매도 체결 기다림", done: "끝남", skipped: "주문 안 함", stopped: "긴급 정지" } as const)[d.phase]}{d.reason ? ` · ${d.reason}` : ""}</summary>
-                {d.items.length > 0 && (
-                  <div className="tablewrap" style={{ marginTop: 6 }}><table>
-                    <thead><tr><th>구분</th><th>종목</th><th>수량</th><th>상태</th><th>체결</th></tr></thead>
-                    <tbody>{d.items.map((it, i) => (
-                      <tr key={i}>
-                        <td style={{ color: it.side === "buy" ? "var(--bad)" : "var(--accent)" }}>{it.side === "buy" ? "매수" : "매도"}</td>
-                        <td>{it.name} <span className="help">{it.ticker}</span>{it.note ? <div className="help">{it.note}</div> : null}</td>
-                        <td>{it.qty}주</td>
-                        <td>{ST[it.status]}{it.error ? <div className="help">{it.error}</div> : null}</td>
-                        <td>{it.filledQty > 0 ? `${it.filledQty}주 · ${money(d.market, it.avgPrice)}` : ""}</td>
-                      </tr>
-                    ))}</tbody>
-                  </table></div>
-                )}
-                {d.log.length > 0 && <ul className="help" style={{ margin: "6px 0 0", paddingLeft: 18 }}>{d.log.slice(-8).map((l, i) => <li key={i}>{l}</li>)}</ul>}
-              </details>
-            ))}
+            {!st?.days.length ? <p className="help">아직 주문 기록이 없습니다.</p> : (() => {
+              const recent = st.days.filter((d) => d.date === st.days[0].date);
+              const past = st.days.slice(recent.length, 6);
+              return (
+                <>
+                  {recent.map(dayRow)}
+                  {past.length > 0 && (
+                    <details style={{ borderTop: "1px solid var(--border)", paddingTop: 8 }}>
+                      <summary className="help" style={{ cursor: "pointer" }}>지난 주문 {past.length}건</summary>
+                      {past.map(dayRow)}
+                    </details>
+                  )}
+                </>
+              );
+            })()}
           </div>
           <div className="card">
             <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>성과: 실제 계좌 손익
