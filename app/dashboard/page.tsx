@@ -17,10 +17,12 @@ import { withCode } from "@/lib/strategies/universe";
 import Info from "@/components/Info";
 import AppNav from "@/components/AppNav";
 import FlowEditor from "@/components/accounts/FlowEditor";
+import { sortByOrder } from "@/lib/accounts/sortOrder";
 
 interface Last { runDate: string; orders: AutoOrder[]; label: string }
 interface DashState {
   today: string;
+  order?: string[];
   prices: PriceBook | null;
   points: Record<string, Snapshot[]>;
   flows: Record<string, Flow[]>;
@@ -163,9 +165,10 @@ export default function DashboardPage() {
         plan: a.plan ? `${a.plan.label}${a.plan.enabled ? "" : " (꺼짐)"}` : null, last: a.last, slot: 0,
       });
     }
+    const sorted = sortByOrder(out, st.order ?? []);
     // 색은 계좌 순서로 고정 (8개 넘으면 9번째부터 "기타"로 묶음)
-    out.forEach((a, i) => { a.slot = Math.min(i, SLOTS - 1); });
-    return out;
+    sorted.forEach((a, i) => { a.slot = Math.min(i, SLOTS - 1); });
+    return sorted;
   }, [st]);
 
   // 지운 계좌는 고른 목록에서 빼고, 남는 게 없으면 전체
