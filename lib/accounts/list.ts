@@ -13,6 +13,8 @@ import { accountValue, loadAccounts, loadManualLog } from "../manual/store";
 import { KIS_ID, kisViewIn, loadHistory } from "../manual/value";
 import type { User } from "../settings/users";
 import { mergedHistory } from "./ledgerStore";
+import { loadOrder } from "./order";
+import { sortByOrder } from "./sortOrder";
 
 type Env = Record<string, string | undefined>;
 
@@ -66,5 +68,5 @@ export function listAccounts(u: User, e: Env = process.env): AccountSummary[] {
       todo: last?.orders.length ?? 0, runDate: last?.runDate ?? null, href: `/accounts?id=${a.id}`,
     });
   }
-  return out;
+  return sortByOrder(out, loadOrder(u.id, e));
 }

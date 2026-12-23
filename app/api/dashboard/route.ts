@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { brokerOf } from "@/lib/brokers";
 import { requireUser } from "@/lib/settings/auth";
+import { loadOrder } from "@/lib/accounts/order";
 import { kst } from "@/lib/auto/time";
 import { loadLog, loadPlan } from "@/lib/auto/store";
 import { planMarket } from "@/lib/auto/session";
@@ -31,6 +32,7 @@ export async function GET(req: Request) {
   const pick = (r: { runDate: string; orders: unknown[]; label: string } | null | undefined) => r ? { runDate: r.runDate, orders: r.orders, label: r.label } : null;
   return NextResponse.json({
     today: kst().date,
+    order: loadOrder(user.id),
     prices: h.prices,
     ...(() => { const m = mergedHistory(user.id, h); return { points: m.points, retFlows: m.flows }; })(),
     flows: h.flows ?? {},
