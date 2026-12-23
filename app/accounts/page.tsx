@@ -10,7 +10,9 @@ const KIS = "kis";
 export default function AccountsPage() {
   const [id, setId] = useState<string | null>(null);
   useEffect(() => {
-    const want = new URLSearchParams(window.location.search).get("id");
+    const q = new URLSearchParams(window.location.search);
+    if (q.has("add")) return setId("");
+    const want = q.get("id");
     if (want) return setId(want);
     fetch("/api/accounts", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
       .then((j) => setId(j?.accounts?.[0]?.id ?? "")).catch(() => setId(""));
@@ -25,5 +27,5 @@ export default function AccountsPage() {
     return () => window.removeEventListener("popstate", back);
   }, []);
   if (id === null) return null;
-  return id === KIS || /^(kis|toss)-[a-z0-9]+$/.test(id) ? <AutoAccount key={id} acct={id} onSwitch={go} /> : <ManualAccount key="manual" onSwitch={go} />;
+  return id === KIS || /^(kis|toss)-[a-z0-9]+$/.test(id) ? <AutoAccount key={id} acct={id} onSwitch={go} onAdd={() => { window.location.href = "/accounts?add=1"; }} /> : <ManualAccount key="manual" onSwitch={go} />;
 }

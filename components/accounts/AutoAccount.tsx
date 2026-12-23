@@ -2,10 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Login, { fetchAuth, type AuthState } from "@/components/Login";
-import { StockChips, StockSearch, splitCodes, useNameOf } from "@/components/StockSearch";
-import { STRATEGIES } from "@/lib/strategies";
+import { splitCodes } from "@/components/StockSearch";
 import type { SavedStrategy } from "@/lib/strategies/library";
-import { universeLabel, universeTickers } from "@/lib/strategies/universe";
 import type { EveningReport } from "@/lib/auto/evening";
 import type { MorningDay } from "@/lib/auto/morning";
 import type { IntradayDay } from "@/lib/auto/intraday";
@@ -15,7 +13,7 @@ import type { KisView } from "@/lib/manual/value";
 import type { DayOrder } from "@/lib/kis/orders";
 import type { DayInfo } from "@/lib/market/holidays";
 import Info from "@/components/Info";
-import { Notes, Scores } from "@/components/accounts/ReportParts";
+import { HoldingsCard, LogCard, StrategyFields, TelegramCard, pct, signed, won, type TgState } from "@/components/accounts/AccountParts";
 import AppNav from "@/components/AppNav";
 import AccountList from "@/components/AccountList";
 import AccountReturn from "@/components/accounts/AccountReturn";
@@ -39,17 +37,13 @@ interface AutoState {
   calendar?: CalendarView;
 }
 const ST = { waiting: "대기", placed: "주문됨", partial: "일부 체결", filled: "체결", cancelled: "취소", failed: "실패", skipped: "건너뜀" } as const;
-interface TgState { botSet: boolean; bot: string | null; owner: boolean; linked: boolean; chatName: string | null; code: string | null }
 
-const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 
 async function post(url: string, body: unknown) {
   return fetchJob(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
 const money = (m: "KR" | "US" | undefined, n: number) => (m === "US" ? `$${n.toFixed(2)}` : won(n));
-const signed = (n: number) => `${n >= 0 ? "+" : "-"}${won(Math.abs(n))}`;
-const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 
 function PerfChart({ points, base }: { points: PerfPoint[]; base: number }) {
   if (points.length < 2) return null;
@@ -77,38 +71,6 @@ function PerfChart({ points, base }: { points: PerfPoint[]; base: number }) {
 }
 
 const kstTime = (iso: string) => new Date(iso).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
-
-function AccountCard({ v, busy, onRefresh }: { v: KisView | null; busy: boolean; onRefresh: () => void }) {
-  const stock = v ? v.positions.reduce((a, p) => a + p.value, 0) : 0;
-  return (
-    <div className="card">
-      <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>지금 계좌{v ? ` (${v.env === "real" ? "실전" : "모의투자"})` : ""}
-        <Info>증권사 잔고를 그대로 보여 줍니다 (국내·미국 주식, 원화·달러 예수금을 원화로).</Info>
-        <span style={{ marginLeft: "auto" }}><button disabled={busy} onClick={onRefresh}>{busy ? "읽는 중…" : "계좌 새로 읽기"}</button></span>
-      </h2>
-      {!v ? <p className="help">아직 계좌를 읽지 않았습니다. &quot;계좌 새로 읽기&quot;를 누르세요.</p> : (
-        <div style={{ display: "grid", gap: 10 }}>
-          <div className="kpis">
-            <div className="kpi"><div className="k">계좌 평가액</div><div className="v">{won(v.total)}</div><div className="s">{kstTime(v.at)} 기준</div></div>
-            <div className="kpi"><div className="k">예수금</div><div className="v">{won(v.cash)}</div><div className="s">원화·달러 합침</div></div>
-            <div className="kpi"><div className="k">주식</div><div className="v">{won(stock)}</div><div className="s">{v.positions.length}종목</div></div>
-          </div>
-          {v.positions.length > 0 && (
-            <div className="tablewrap"><table>
-              <thead><tr><th>종목</th><th>수량</th><th>평균단가</th><th>현재가</th><th>평가액</th><th>손익</th></tr></thead>
-              <tbody>{v.positions.map((p) => {
-                const pnl = p.value - p.qty * p.avgPrice;
-                return <tr key={p.ticker}><td>{p.name || p.ticker} <span className="help">{p.ticker}</span></td><td>{p.qty.toLocaleString("ko-KR")}주</td><td>{won(p.avgPrice)}</td><td>{won(p.price)}</td><td>{won(p.value)}</td>
-                  <td style={{ color: pnl >= 0 ? "var(--bad)" : "var(--accent)" }}>{signed(pnl)}</td></tr>;
-              })}</tbody>
-            </table></div>
-          )}
-          {v.note && <p className="help">※ {v.note}</p>}
-        </div>
-      )}
-    </div>
-  );
-}
 
 interface OrdersView { env: "real" | "mock"; market: "KR" | "US"; date: string; at: string; orders: (DayOrder & { market?: "KR" | "US" })[] }
 const hhmm = (t: string) => (t.length >= 4 ? `${t.slice(0, 2)}:${t.slice(2, 4)}` : t);
@@ -233,70 +195,7 @@ function HolidayCard({ cal, markets, owner, busy, onSave, onRefresh }: {
   );
 }
 
-function Report({ r }: { r: EveningReport }) {
-  if (r.status === "error") return <div className="error">계산하지 못했습니다: {r.error}</div>;
-  if (r.status === "holiday") return <p className="help">{r.warnings[0] ?? "휴장일로 보고 건너뛰었습니다."}</p>;
-  return (
-    <div style={{ display: "grid", gap: 10 }}>
-      <div className="kpis">
-        {r.accountTotal != null && <div className="kpi"><div className="k">계좌 평가액 (계산 때)</div><div className="v">{won(r.accountTotal)}</div><div className="s">예수금 {won(r.accountCash ?? 0)} · 주식 {won(r.accountStock ?? 0)}</div></div>}
-        {r.base != null && <div className="kpi"><div className="k">전략에 쓰는 금액 <Info>리밸런싱하는 날 실제 계좌 평가액에서 운용 전부터 있던 돈과 전략 밖 종목을 뺀 금액입니다. 이 금액 × 전략 비중 ÷ 종가로 목표 수량을 정합니다.</Info></div><div className="v">{won(r.base)}</div><div className="s">시세 {r.dataDate}</div></div>}
-        <div className="kpi"><div className="k">{(r.markets?.length ?? 0) > 1 ? "다음 주문" : "내일 주문"}</div><div className="v">{r.orders.length}건</div><div className="s">{r.kept ? "목표 보유와 같음 (보유 유지)" : "목표 보유에 맞추려고 사고팔 종목"}</div></div>
-      </div>
-      {r.orders.length > 0 && (
-        <div className="tablewrap"><table>
-          <thead><tr><th>구분</th><th>종목</th><th>수량</th><th>지금 → 목표</th><th>금액(오늘 종가)</th><th>이유</th></tr></thead>
-          <tbody>{r.orders.map((o) => (
-            <tr key={o.ticker + o.side}>
-              <td style={{ color: o.side === "buy" ? "var(--bad)" : "var(--accent)" }}>{o.side === "buy" ? "매수" : "매도"}</td>
-              <td>{o.name} <span className="help">{o.ticker}</span>{(r.markets?.length ?? 0) > 1 ? <span className="help"> · {marketOf(o.ticker) === "US" ? "미국 장" : "한국 장"}</span> : null}</td>
-              <td>{o.qty.toLocaleString("ko-KR")}주</td><td>{o.curQty} → {o.targetQty}</td><td>{won(o.amount)}</td><td>{o.note ?? ""}</td>
-            </tr>
-          ))}</tbody>
-        </table></div>
-      )}
-      {r.targets && r.targets.length > 0 && (
-        <>
-          <b style={{ fontSize: 13 }}>전략상 목표 보유</b>
-          <Info>리밸런싱하는 날에만 목표 수량 = 전략에 쓰는 금액 × 전략 비중 ÷ 오늘 종가로 정하고, 실제 보유와 차이가 그 금액의 2% 이상이면 차이만큼 사고팝니다(전부 팔기·새로 사기는 작아도 함). 그 사이 날에는 못 한 주문만 다시 냅니다. 전략에 없는 종목은 건드리지 않습니다.</Info>
-          <div className="tablewrap"><table>
-            <thead><tr><th>종목</th><th>지금</th><th>목표</th><th>차이</th><th>목표 비중</th><th>오늘 종가</th></tr></thead>
-            <tbody>{r.targets.map((t) => {
-              const d = t.targetQty - t.curQty;
-              return (
-                <tr key={t.ticker}>
-                  <td>{t.name} <span className="help">{t.ticker}</span></td>
-                  <td>{t.curQty.toLocaleString("ko-KR")}주</td><td><b>{t.targetQty.toLocaleString("ko-KR")}주</b></td>
-                  <td style={{ color: d > 0 ? "var(--bad)" : d < 0 ? "var(--accent)" : undefined }}>{d > 0 ? `+${d}` : d}주</td>
-                  <td>{(t.weight * 100).toFixed(1)}%</td><td>{won(t.price)}</td>
-                </tr>
-              );
-            })}</tbody>
-          </table></div>
-        </>
-      )}
-      <Scores r={r} />
-      {r.sellLevels.length > 0 && (
-        <>
-          <b style={{ fontSize: 13 }}>장중 매도 기준 가격</b>
-          <Info>{r.intraday
-            ? "장중에 이 가격에 닿으면 바로 시장가로 팝니다."
-            : "알림용 가격입니다. 종가로 확인해 다음 날 아침에 팝니다."} {(r.markets?.length ?? 0) > 1 ? "주문은 종목마다 다음 한국 장 또는 미국 장에 냅니다." : "주문 목록은 다음 거래일 아침에 냅니다."}</Info>
-          <div className="tablewrap"><table>
-            <thead><tr><th>종목</th><th>기준 가격</th>{r.intraday && <th>매도 수량</th>}<th>오늘 종가</th><th>차이</th><th>규칙</th></tr></thead>
-            <tbody>{r.sellLevels.map((s, i) => (
-              <tr key={i}><td>{s.name} <span className="help">{s.ticker}</span></td><td>{won(s.price)}{s.usd ? ` ($${s.usd.toFixed(2)})` : ""} {s.kind === "take_profit" ? "이상" : "이하"}</td>{r.intraday && <td>{s.qty ? `${s.qty.toLocaleString("ko-KR")}주` : "전부"}</td>}<td>{won(s.close)}</td><td>{s.gap >= 0 ? "+" : ""}{s.gap.toFixed(1)}%</td><td>{s.label}</td></tr>
-            ))}</tbody>
-          </table></div>
-        </>
-      )}
-      <p className="help">보유 수량 기준: {r.holdingsFrom === "account" ? `실제 계좌 (${r.account === "real" ? "실전" : "모의투자"})` : "계좌를 읽지 못함"}</p>
-      <Notes r={r} />
-    </div>
-  );
-}
-
-export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string; onSwitch?: (id: string) => void }) {
+export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: string; onSwitch?: (id: string) => void; onAdd?: () => void }) {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [st, setSt] = useState<AutoState | null>(null);
   const [tg, setTg] = useState<TgState | null>(null);
@@ -305,13 +204,11 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [token, setToken] = useState("");
   const [time, setTime] = useState("");
   const [mt, setMt] = useState({ morning: "", cutoff: "" });
   const [stopAsk, setStopAsk] = useState(false);
   const [realPw, setRealPw] = useState("");
-  const [sendTg, setSendTg] = useState(false);
-  const [open, setOpen] = useState(0);
+  const [editing, setEditing] = useState(false);
   const [retKey, setRetKey] = useState(0);
 
   const load = useCallback(async () => {
@@ -339,18 +236,10 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
   };
 
   const picked = form.strategy.startsWith("saved:") ? lib.find((s) => `saved:${s.name}` === form.strategy) : null;
-  const nameOf = useNameOf(picked?.universe?.mode === "list" ? splitCodes(picked.universe.tickers) : []);
-  const isCycle = !!picked?.cycle;
+  const mixed = (st?.markets?.length ?? 0) > 1;
+  const v = st?.accountView ?? null;
+  const brokerName = st?.broker === "toss" ? "토스증권" : "한국투자증권";
 
-  const logRow = (r: EveningReport, i: number) => (
-    <div key={r.runDate + r.trigger + i} style={{ borderTop: i > 1 ? "1px solid var(--border)" : "none", paddingTop: i > 1 ? 8 : 0 }}>
-      <button style={{ width: "100%", textAlign: "left", display: "flex", gap: 8 }} onClick={() => setOpen(open === i ? -1 : i)}>
-        <b>{r.runDate}</b> {r.trigger === "manual" ? "직접" : "자동"} · {r.label} ·{" "}
-        {r.status === "ok" ? `주문 ${r.orders.length}건, 매도 기준 ${r.sellLevels.length}개` : r.status === "holiday" ? (r.noData ? "새 시세 없음" : "휴장") : "오류"}
-      </button>
-      {open === i && <div style={{ marginTop: 8 }}><Report r={r} /></div>}
-    </div>
-  );
   const dayRow = (d: MorningDay) => (
     <details key={d.date + (d.market ?? "")} open={d.date === st?.today} style={{ borderTop: "1px solid var(--border)", padding: "8px 0" }}>
       <summary style={{ cursor: "pointer", fontSize: 13 }}><b>{d.date}</b>{d.market === "US" ? " 미국" : ""} · {d.env === "real" ? "실전" : "모의"} · {({ placed: "진행 중", buying: "매도 체결 기다림", done: "끝남", skipped: "주문 안 함", stopped: "긴급 정지" } as const)[d.phase]}{d.reason ? ` · ${d.reason}` : ""}</summary>
@@ -376,41 +265,18 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
 
   return (
     <>
-      <AppNav title="계좌" sub={<>평일 {st?.eveningTime ?? "18:00"} 계산 · 텔레그램 알림</>} />
+      <AppNav title="계좌" sub="평일 저녁 계산 · 텔레그램 알림" />
       <main className="app">
         <section className="stack">
-          <AccountList current={acct} onPick={onSwitch} />
+          <AccountList current={acct} onPick={onSwitch} onAdd={onAdd} />
           <AccountReturn id={acct} reload={retKey} />
-          <div className="card">
-            <h2>운용 전략{st?.acctName && st.acct !== "kis" ? ` · ${st.acctName}` : ""}</h2>
-            <label className="f">전략
-              <select value={form.strategy} onChange={(e) => { const v = e.target.value; const s = lib.find((x) => `saved:${x.name}` === v); const own = universeTickers(s?.universe); setForm({ ...form, strategy: v, ...(own ? { tickers: own } : {}), ...(typeof s?.intraday === "boolean" ? { intraday: s.intraday } : {}) }); }}>
-                <option value="">고르세요</option>
-                {lib.length > 0 && <optgroup label="내 전략 보관함">{lib.map((s) => <option key={s.name} value={`saved:${s.name}`}>{s.name}{s.cycle ? " (적립·분할 매도)" : s.builder ? " (조건 고르기)" : " (코드)"}</option>)}</optgroup>}
-                <optgroup label="기본 전략">{STRATEGIES.map((s) => <option key={s.id} value={`builtin:${s.id}`}>{s.name}</option>)}</optgroup>
-              </select>
-            </label>
-            {picked?.universe ? (
-              <p className="help" style={{ marginTop: 10 }}>대상 종목: <b>{universeLabel(picked.universe, nameOf)}</b><Info>종목은 내 전략에 저장된 것을 씁니다. 백테스트 화면에서 바꿔 저장하면 여기도 따라 바뀝니다.</Info></p>
-            ) : (<>
-            <label className="f" style={{ marginTop: 10 }}>대상 종목 {isCycle ? "(필수)" : "(비우면 전략 기본: 시총 상위 종목)"}
-              <input value={form.tickers} placeholder="예: 069500, 005930" onChange={(e) => setForm({ ...form, tickers: e.target.value })} />
-            </label>
-            <StockChips value={form.tickers} onChange={(v) => setForm((f) => ({ ...f, tickers: v }))} />
-            <div style={{ marginTop: 6 }}>
-              <StockSearch placeholder="종목 이름으로 찾아 추가" onPick={(s) => setForm((f) => ({ ...f, tickers: [...new Set([...f.tickers.split(/[\s,]+/).filter(Boolean), s.code])].join(", ") }))} />
-            </div>
-            </>)}
+          {st && (editing || !st.plan) && (
+            <div className="card">
+              <h2>전략 고치기 · {st.acctName ?? brokerName}<Info>계좌 이름·앱 키·실전/모의는 <a href="/settings">설정</a>에서 바꿉니다.</Info></h2>
+              <StrategyFields form={form} setForm={setForm} lib={lib} today={st.today} current={st.plan?.strategyName}>
             {planMarkets({ tickers: picked?.universe?.mode === "list" ? splitCodes(picked.universe.tickers) : splitCodes(form.tickers) }).length > 1 && (
               <p className="help" style={{ marginTop: 10 }}>한국·미국 섞은 운용<Info>미국 장이 끝난 뒤 한국 시간 아침 {st?.mixTime ?? "07:00"}에 계산하고, 한국 종목은 한국 장에, 미국 종목은 그날 밤 미국 장에 주문합니다. {st?.broker === "toss" ? "토스증권은 자동 환전이 없어 미국 주식을 사려면 달러 예수금이 있어야 합니다 (모자라면 그 매수는 다음 장으로 미뤄짐)." : "한국 주식을 판 돈으로 미국 주식을 바로 사려면 한국투자증권 통합증거금 신청이 필요합니다 (안 하면 그 매수는 다음 장으로 미뤄짐)."}</Info></p>
             )}
-            <div className="row" style={{ marginTop: 10 }}>
-              <label className="f">운용 시작일<input type="date" value={form.startDate} max={st?.today} onChange={(e) => setForm({ ...form, startDate: e.target.value })} /></label>
-            </div>
-            
-            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 8 }}>
-              <input type="checkbox" style={{ width: "auto", flex: "none" }} checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> 매일 저녁 자동 계산·알림 켜기
-            </label>
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 4 }}>
               <input type="checkbox" style={{ width: "auto", flex: "none" }} checked={typeof picked?.intraday === "boolean" ? picked.intraday : form.intraday} disabled={typeof picked?.intraday === "boolean"} onChange={(e) => setForm({ ...form, intraday: e.target.checked })} /> 장중 실시간 매도 (손절·익절·하락 매도 가격에 장중에 닿으면 바로 팖){typeof picked?.intraday === "boolean" && " · 내 전략 설정"}
               <Info>끄면 종가 확인 후 다음 날 아침에 팝니다.</Info>
@@ -419,67 +285,13 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
               <input type="checkbox" style={{ width: "auto", flex: "none" }} checked={form.flows} onChange={(e) => setForm({ ...form, flows: e.target.checked })} /> 입출금을 전략에 반영
               <Info>운용 시작일 뒤 이 계좌에 기록된 입금·출금(누적 수익률 카드의 입출금)을 전략에 쓰는 금액에 넣습니다. 입금하면 다음 리밸런싱 날 전략 비중대로 사고, 출금하면 그만큼 팝니다. 끄면 입출금은 전략 밖 돈으로 봅니다.</Info>
             </label>
+              </StrategyFields>
             <div className="btns" style={{ marginTop: 12 }}>
-              <button className="primary" disabled={!!busy || !form.strategy} onClick={() => act("save", () => post("/api/auto", { acct, action: "save", ...form }), "저장했습니다. 보관함에서 전략을 고쳐도 여기서 다시 저장해야 운용에 반영됩니다.")}>{busy === "save" ? "저장 중…" : "저장"}</button>
+              <button className="primary" disabled={!!busy || !form.strategy} onClick={() => act("save", () => post("/api/auto", { acct, action: "save", ...form }), "저장했습니다. 보관함에서 전략을 고쳐도 여기서 다시 저장해야 운용에 반영됩니다.").then(() => setEditing(false))}>{busy === "save" ? "저장 중…" : "저장"}</button>
               {st?.plan && <button disabled={!!busy} onClick={() => act("del", () => post("/api/auto", { acct, action: "delete" }), "운용 전략을 지웠습니다.")}>운용 그만두기</button>}
+              {st?.plan && <button disabled={!!busy} onClick={() => setEditing(false)}>닫기</button>}
             </div>
-            {st && <p className="help">주문 계좌: {st.account === "real" ? "실전" : "모의투자"} · 손실 한도 {st.limit.maxLoss ? `-${st.limit.maxLoss}%` : "없음"}{st.account === "real" ? ` · 실전 운용 금액 상한 ${st.limit.realBudget ? won(st.limit.realBudget) : "없음"}` : ""} (<a href="/settings">설정</a>)</p>}
-            {st?.plan && <p className="help">지금 운용: <b>{st.plan.label}</b> · {st.plan.startDate}부터 · {st.plan.enabled ? "켜짐" : "꺼짐"} · 장중 매도 {st.plan.intraday !== false ? "켜짐" : "꺼짐"}</p>}
-          </div>
-
-          <div className="card">
-            <h2>텔레그램 알림</h2>
-            {!tg ? <p className="help">확인 중…</p> : (
-              <>
-                {tg.owner && (
-                  <div style={{ marginBottom: 12 }}>
-                    <p className="help" style={{ marginTop: 0 }}>관리자 봇: {tg.botSet ? <span className="badge ok">@{tg.bot} 연결됨</span> : <span className="badge no">봇 없음</span>}<Info>@BotFather 에서 /newbot 으로 받은 토큰을 넣으세요.</Info></p>
-                    
-                    <div className="row">
-                      <input type="password" placeholder={tg.botSet ? "새 토큰으로 바꾸기 (비우고 저장하면 해제)" : "봇 토큰 (123456:ABC…)"} value={token} onChange={(e) => setToken(e.target.value)} />
-                      <button disabled={!!busy} onClick={() => act("token", () => post("/api/telegram", { action: "token", token }), token ? "봇을 연결했습니다." : "봇 연결을 해제했습니다.").then(() => setToken(""))}>{busy === "token" ? "확인 중…" : "봇 저장"}</button>
-                    </div>
-                  </div>
-                )}
-                {!tg.botSet ? <p className="help">관리자가 봇을 연결해야 합니다.</p> : tg.linked ? (
-                  <>
-                    <p style={{ fontSize: 13, margin: 0 }}>내 알림: <span className="badge ok">연결됨</span> {tg.chatName}</p>
-                    <div className="btns" style={{ marginTop: 8 }}>
-                      <button disabled={!!busy} onClick={() => act("test", () => post("/api/telegram", { action: "test" }), "시험 알림을 보냈습니다.")}>시험 알림</button>
-                      <button disabled={!!busy} onClick={() => act("unlink", () => post("/api/telegram", { action: "unlink" }), "연결을 끊었습니다.")}>연결 끊기</button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <ol style={{ fontSize: 13, paddingLeft: 18, margin: 0, lineHeight: 1.8 }}>
-                      <li><button disabled={!!busy} onClick={() => act("code", () => post("/api/telegram", { action: "code" }))}>연결 코드 만들기</button></li>
-                      {tg.code && <li>텔레그램에서 <a href={`https://t.me/${tg.bot}?start=${tg.code}`} target="_blank" rel="noreferrer">@{tg.bot}</a> 을 열고 <b>시작(Start)</b>을 누르거나 <code>{tg.code}</code> 를 보내세요.</li>}
-                      {tg.code && <li><button disabled={!!busy} onClick={() => act("verify", () => post("/api/telegram", { action: "verify" }), "텔레그램을 연결했습니다.")}>{busy === "verify" ? "확인 중…" : "보냈어요, 확인"}</button></li>}
-                    </ol>
-                    <p className="help">코드는 30분 동안 쓸 수 있습니다.</p>
-                  </>
-                )}
-              </>
-            )}
-          </div>
-
-          {st?.calendar && (
-            <HolidayCard cal={st.calendar} markets={st.markets?.length ? st.markets : ["KR"]} owner={!!st.owner} busy={!!busy}
-              onSave={(v) => act("holidays", () => post("/api/auto", { acct, action: "holidays", ...v }), "휴장일 설정을 저장했습니다.")}
-              onRefresh={() => act("holidaysRefresh", () => post("/api/auto", { acct, action: "holidaysRefresh" }), "한국 휴장일을 새로 받았습니다.")} />
-          )}
-          {st?.owner && (
-            <div className="card">
-              <h2>실행 시각 (관리자)<Info>저녁 계산은 16:00 이후로 정하세요. 아침 주문은 09:00 전에 내면 시가에 체결되어 백테스트와 같습니다.</Info></h2>
-              <div className="row">
-                <label className="f">저녁 계산<input value={time} placeholder="18:00" onChange={(e) => setTime(e.target.value)} /></label>
-                <button style={{ alignSelf: "end" }} disabled={!!busy} onClick={() => act("time", () => post("/api/auto", { acct, action: "time", eveningTime: time }), "계산 시각을 바꿨습니다.")}>저장</button>
-              </div>
-              <div className="row" style={{ marginTop: 10 }}>
-                <label className="f">아침 주문<input value={mt.morning} placeholder="08:40" onChange={(e) => setMt({ ...mt, morning: e.target.value })} /></label>
-                <label className="f">미체결 취소<input value={mt.cutoff} placeholder="10:00" onChange={(e) => setMt({ ...mt, cutoff: e.target.value })} /></label>
-              </div>
-              <button style={{ marginTop: 8 }} disabled={!!busy} onClick={() => act("times", () => post("/api/auto", { acct, action: "times", morningTime: mt.morning, cutoffTime: mt.cutoff }), "아침 시각을 바꿨습니다.")}>저장</button>
+            <p className="help">주문 계좌: {st.account === "real" ? "실전" : "모의투자"} · 손실 한도 {st.limit.maxLoss ? `-${st.limit.maxLoss}%` : "없음"}{st.account === "real" ? ` · 실전 운용 금액 상한 ${st.limit.realBudget ? won(st.limit.realBudget) : "없음"}` : ""} (<a href="/settings">설정</a>)</p>
             </div>
           )}
           {error && <div className="error">{error}</div>}
@@ -487,32 +299,19 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
         </section>
 
         <section className="stack">
+          {st && (
+            <HoldingsCard name={st.acctName ?? brokerName} sub={`${brokerName} · 자동 주문 · ${st.account === "real" ? "실전" : "모의투자"}`}
+              rows={v ? v.positions.map((p) => ({ ticker: p.ticker, name: p.name, qty: p.qty, avgPrice: p.avgPrice, price: p.price || null })) : null}
+              cash={v?.cash ?? 0} total={v?.total ?? 0} at={v ? `${kstTime(v.at)} 증권사 잔고` : ""} note={v?.note}
+              plan={st.plan} busy={!!busy} refreshing={busy === "account"} editLabel="전략 고치기"
+              onRefresh={() => act("account", () => post("/api/dashboard", { action: "refresh" }))} onEdit={() => setEditing(true)} />
+          )}
+          <LogCard title={mixed ? "계산 결과" : "저녁 계산 결과"} mode="auto" log={st?.log ?? []} busy={!!busy} canRun={!!st?.plan} running={busy === "run"} tgLinked={!!tg?.linked}
+            info={mixed ? <>섞은 운용은 한국 시간 아침 {st?.mixTime ?? "07:00"}에 계산합니다.</> : undefined}
+            onRun={(notify) => act("run", () => post("/api/auto", { acct, action: "run", notify }))}
+            lastAuto={(() => { const l = mixed ? st?.lastMix : st?.lastEvening; return l ? `마지막 자동 계산: ${l.date} (${l.done ? "완료" : `시도 ${l.attempts}번`})` : undefined; })()}
+            extra={<button disabled={!!busy || !st?.plan} title="지금 운용 전략을 저장하기 전의 저녁 계산 기록과 끝난 아침 주문·장중 감시 기록을 지웁니다 (진행 중인 주문은 남김)" onClick={() => { if (confirm("지금 운용 전략을 저장하기 전의 기록과 끝난 주문·감시 기록을 지울까요? 되돌릴 수 없습니다.")) act("clear", () => post("/api/auto", { acct, action: "clear" }), "지난 기록을 지웠습니다."); }}>{busy === "clear" ? "지우는 중…" : "지난 기록 지우기"}</button>} />
           {st?.plan && <OrdersCard st={st} />}
-          {st?.accountView !== undefined && <AccountCard v={st.accountView} busy={busy === "account"} onRefresh={() => act("account", () => post("/api/dashboard", { action: "refresh" }))} />}
-          <div className="card">
-            <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>{(st?.markets?.length ?? 0) > 1 ? "계산 결과" : "저녁 계산 결과"}
-              {(st?.markets?.length ?? 0) > 1 && <Info>섞은 운용은 한국 시간 아침 {st?.mixTime ?? "07:00"}에 계산합니다.</Info>}
-              <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", fontSize: 12, fontWeight: 400 }}>
-                {tg?.linked && <label style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" style={{ width: "auto", flex: "none" }} checked={sendTg} onChange={(e) => setSendTg(e.target.checked)} />텔레그램으로도</label>}
-                <button disabled={!!busy || !st?.plan} onClick={() => act("run", () => post("/api/auto", { acct, action: "run", notify: sendTg })).then(() => setOpen(0))}>{busy === "run" ? "계산 중…" : "지금 계산해 보기"}</button>
-                <button disabled={!!busy || !st?.plan} title="지금 운용 전략을 저장하기 전의 저녁 계산 기록과 끝난 아침 주문·장중 감시 기록을 지웁니다 (진행 중인 주문은 남김)" onClick={() => { if (confirm("지금 운용 전략을 저장하기 전의 기록과 끝난 주문·감시 기록을 지울까요? 되돌릴 수 없습니다.")) act("clear", () => post("/api/auto", { acct, action: "clear" }), "지난 기록을 지웠습니다."); }}>{busy === "clear" ? "지우는 중…" : "지난 기록 지우기"}</button>
-              </span>
-            </h2>
-            {(st?.markets?.length ?? 0) > 1
-              ? st?.lastMix && <p className="help" style={{ marginTop: 0 }}>마지막 자동 계산: {st.lastMix.date} ({st.lastMix.done ? "완료" : `시도 ${st.lastMix.attempts}번`})</p>
-              : st?.lastEvening && <p className="help" style={{ marginTop: 0 }}>마지막 자동 계산: {st.lastEvening.date} ({st.lastEvening.done ? "완료" : `시도 ${st.lastEvening.attempts}번`})</p>}
-            {!st?.log.length ? <p className="help">아직 계산 기록이 없습니다.</p> : (
-              <div style={{ display: "grid", gap: 8 }}>
-                {logRow(st.log[0], 0)}
-                {st.log.length > 1 && (
-                  <details style={{ borderTop: "1px solid var(--border)", paddingTop: 8 }}>
-                    <summary className="help" style={{ cursor: "pointer" }}>지난 계산 {st.log.length - 1}건</summary>
-                    <div style={{ display: "grid", gap: 8, marginTop: 8 }}>{st.log.slice(1).map((r, k) => logRow(r, k + 1))}</div>
-                  </details>
-                )}
-              </div>
-            )}
-          </div>
           <div className="card">
             <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>{(st?.markets?.length ?? 0) > 1 ? "자동 주문" : "아침 자동 주문"}
               <Info>
@@ -625,6 +424,27 @@ export default function AutoAccount({ acct = "kis", onSwitch }: { acct?: string;
             ))}
           </div>
           <Ledger id={acct} onChanged={() => setRetKey((k) => k + 1)} />
+          <TelegramCard tg={tg} busy={busy} act={act} post={post} />
+
+          {st?.calendar && (
+            <HolidayCard cal={st.calendar} markets={st.markets?.length ? st.markets : ["KR"]} owner={!!st.owner} busy={!!busy}
+              onSave={(v) => act("holidays", () => post("/api/auto", { acct, action: "holidays", ...v }), "휴장일 설정을 저장했습니다.")}
+              onRefresh={() => act("holidaysRefresh", () => post("/api/auto", { acct, action: "holidaysRefresh" }), "한국 휴장일을 새로 받았습니다.")} />
+          )}
+          {st?.owner && (
+            <div className="card">
+              <h2>실행 시각 (관리자)<Info>저녁 계산은 16:00 이후로 정하세요. 아침 주문은 09:00 전에 내면 시가에 체결되어 백테스트와 같습니다.</Info></h2>
+              <div className="row">
+                <label className="f">저녁 계산<input value={time} placeholder="18:00" onChange={(e) => setTime(e.target.value)} /></label>
+                <button style={{ alignSelf: "end" }} disabled={!!busy} onClick={() => act("time", () => post("/api/auto", { acct, action: "time", eveningTime: time }), "계산 시각을 바꿨습니다.")}>저장</button>
+              </div>
+              <div className="row" style={{ marginTop: 10 }}>
+                <label className="f">아침 주문<input value={mt.morning} placeholder="08:40" onChange={(e) => setMt({ ...mt, morning: e.target.value })} /></label>
+                <label className="f">미체결 취소<input value={mt.cutoff} placeholder="10:00" onChange={(e) => setMt({ ...mt, cutoff: e.target.value })} /></label>
+              </div>
+              <button style={{ marginTop: 8 }} disabled={!!busy} onClick={() => act("times", () => post("/api/auto", { acct, action: "times", morningTime: mt.morning, cutoffTime: mt.cutoff }), "아침 시각을 바꿨습니다.")}>저장</button>
+            </div>
+          )}
         </section>
       </main>
     </>
