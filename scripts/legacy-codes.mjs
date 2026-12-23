@@ -32,6 +32,7 @@ function idsByVar(src) {
 const current = new Set();
 const cur = templates(git("show", `HEAD:${FILE}`));
 for (const c of Object.values(cur)) current.add(codeHash(c));
+if (git("rev-parse", "--is-shallow-repository").trim() === "true") throw new Error("git 기록이 잘려 있어 예전 코드를 다 못 찾습니다: git fetch --unshallow");
 const map = {};
 for (const sha of git("log", "--format=%H", "--", FILE).trim().split("\n")) {
   const src = git("show", `${sha}:${FILE}`);
