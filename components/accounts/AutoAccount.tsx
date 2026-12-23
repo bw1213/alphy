@@ -345,7 +345,7 @@ export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: 
           </div>
           <div className="card">
             <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>성과: 실제 계좌 손익
-              <Info>입금·출금은 <a href="/dashboard">전체 계좌</a> 화면 아래 &quot;입금·출금 기록&quot;에 넣으면 계좌 손익과 손실 한도 계산에서 저절로 빠집니다. 손익이 말이 안 되면 &quot;손익 처음부터&quot;(지금을 0으로)를 누르세요.</Info>
+              <Info>입금·출금은 이 화면 누적 수익률 아래 &quot;입금·출금 기록&quot;에 넣으면 계좌 손익과 손실 한도 계산에서 저절로 빠집니다. 손익이 말이 안 되면 &quot;손익 처음부터&quot;(지금을 0으로)를 누르세요.</Info>
               {st?.perf?.base && <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
                 <button disabled={!!busy} title="계좌 손익이 말이 안 되는 숫자일 때: 지금 평가액을 손익 0으로" onClick={() => { if (confirm("지금 계좌 평가액을 새 기준(손익 0)으로 잡고 예전 계좌 손익 기록을 지울까요?")) act("reset", () => post("/api/auto", { acct, action: "rebase", reset: true }), "지금 계좌 평가액을 손익 0으로 다시 잡았습니다."); }}>손익 처음부터</button>
               </span>}

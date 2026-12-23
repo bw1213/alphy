@@ -13,10 +13,8 @@ import type { KisView, PriceBook, Snapshot } from "@/lib/manual/value";
 import type { Fill } from "@/lib/accounts/fills";
 import { accountReturns, annualized, combinedReturns, indexMoney, indexReturns, maxDrawdown, moneySummary, since, type Flow, type ReturnPoint } from "@/lib/manual/returns";
 import type { IndexBars } from "@/lib/engine/metrics";
-import { withCode } from "@/lib/strategies/universe";
 import Info from "@/components/Info";
 import AppNav from "@/components/AppNav";
-import FlowEditor from "@/components/accounts/FlowEditor";
 import { sortByOrder } from "@/lib/accounts/sortOrder";
 
 interface Last { runDate: string; orders: AutoOrder[]; label: string }
@@ -342,7 +340,7 @@ export default function DashboardPage() {
           <>
             <div className="kpis">
               <div className="kpi"><div className="k">전체 평가액</div><div className="v">{won(total)}</div><div className="s">계좌 {accts.length}개{picked ? ` (전체 ${all.length}개 중)` : ""}</div></div>
-              <div className="kpi"><div className="k">누적 수익률<Info>입금·출금을 뺀 시간가중 수익률입니다. 첫 기록일의 평가액에서 출발해 매일 평가액 변화를 이어 곱합니다. 수동 계좌의 예수금·보유를 고치면 그 차이가 입출금으로 저절로 기록되고, 한국투자증권 계좌의 입출금은 아래 &quot;입금·출금 기록&quot;에 직접 넣으세요(토스증권은 거래내역을 자동으로 가져옵니다).</Info></div>
+              <div className="kpi"><div className="k">누적 수익률<Info>입금·출금을 뺀 시간가중 수익률입니다. 첫 기록일의 평가액에서 출발해 매일 평가액 변화를 이어 곱합니다. 수동 계좌의 예수금·보유를 고치면 그 차이가 입출금으로 저절로 기록되고, 한국투자증권 계좌의 입출금은 계좌 화면의 &quot;입금·출금 기록&quot;에 직접 넣으세요(토스증권은 거래내역을 자동으로 가져옵니다).</Info></div>
                 <div className="v" style={{ color: lastRet && combined.length > 1 ? retColor(lastRet.ret) : undefined }}>{lastRet && combined.length > 1 ? pct(lastRet.ret) : "–"}</div>
                 <div className="s">{combined.length > 1 ? `${combined[0].date}부터` : "기록이 이틀 이상 쌓이면 계산"}</div></div>
               <div className="kpi"><div className="k">보유 종목 평가 손익</div><div className="v" style={{ color: pnl >= 0 ? "var(--bad)" : "var(--accent)" }}>{signed(pnl)}</div><div className="s">{pnlBase > 0 ? `매입 원가 대비 ${pct((pnl / pnlBase) * 100)}` : "시세를 아는 종목이 없음"}</div></div>
@@ -543,37 +541,6 @@ export default function DashboardPage() {
                   ];
                 })}</tbody>
               </table></div>
-            </div>
-            <div className="card">
-              <h2>체결 기록<Info>자동: 자동 매매 계좌의 아침 주문·장중 매도에서 체결된 것(미국 종목은 달러). 직접: 계좌 화면에 기록한 것.</Info></h2>
-              {(() => {
-                const list = (st.fills ?? []).filter((f) => accts.some((a) => a.id === f.accountId)).slice(0, 30);
-                if (!list.length) return <p className="help">체결 기록이 없습니다.</p>;
-                return (
-                  <div className="tablewrap"><table>
-                    <thead><tr><th>날짜</th><th>계좌</th><th>방식</th><th>구분</th><th>종목</th><th>수량</th><th>체결가</th></tr></thead>
-                    <tbody>{list.map((f, i) => {
-                      const a = accts.find((x) => x.id === f.accountId)!;
-                      return (
-                        <tr key={i}>
-                          <td>{f.date}</td>
-                          <td><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: c.s[a.slot], marginRight: 6 }} />{a.name}</td>
-                          <td>{f.source === "manual" ? "직접" : f.source === "morning" ? "자동 (아침)" : "자동 (장중)"}</td>
-                          <td style={{ color: f.side === "buy" ? "var(--bad)" : "var(--accent)", fontWeight: 600 }}>{f.side === "buy" ? "매수" : "매도"}</td>
-                          <td>{withCode(f.name, f.ticker)}</td>
-                          <td>{f.qty.toLocaleString("ko-KR")}주</td>
-                          <td>{f.market === "US" ? `$${f.price.toFixed(2)}` : won(f.price)}</td>
-                        </tr>
-                      );
-                    })}</tbody>
-                  </table></div>
-                );
-              })()}
-            </div>
-
-            <div className="card">
-              <h2>입금·출금 기록<Info>누적 수익률에서 빼는 돈입니다. 수동 계좌에 넣으면 그 계좌 예수금도 함께 늘거나 줄고, 고치거나 지우면 예수금도 되돌립니다. 자동 매매 계좌는 기록만 합니다(잔고는 증권사에서 읽음). 지난 날짜로 넣으면 그날 기록 전에 들어온 돈으로 봅니다. 수동 계좌 예수금·보유를 직접 고친 차이는 &quot;계좌 고침&quot;(자동)으로 들어갑니다.</Info></h2>
-              <FlowEditor accounts={all.map((a) => ({ id: a.id, name: a.name, color: c.s[a.slot] }))} flows={Object.fromEntries(accts.map((a) => [a.id, st.flows?.[a.id] ?? []]))} today={st.today} onChanged={load} />
             </div>
           </>
         )}
