@@ -2,16 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Login, { fetchAuth, type AuthState } from "@/components/Login";
-import { StockChips, StockSearch, splitCodes, useNameOf } from "@/components/StockSearch";
-import { STRATEGIES } from "@/lib/strategies";
+import { StockSearch } from "@/components/StockSearch";
 import type { SavedStrategy } from "@/lib/strategies/library";
-import { universeLabel, universeTickers } from "@/lib/strategies/universe";
 import type { EveningReport, AutoOrder } from "@/lib/auto/evening";
 import type { ManualPosition, ManualTrade, FeeRates } from "@/lib/manual/store";
 import type { PriceBook } from "@/lib/manual/value";
 import { fetchJob } from "@/lib/client/fetchData";
 import Info from "@/components/Info";
-import { Notes, Scores } from "@/components/accounts/ReportParts";
+import { HoldingsCard, LogCard, StrategyFields, TelegramCard, won, type TgState } from "@/components/accounts/AccountParts";
 import AppNav from "@/components/AppNav";
 import AccountList from "@/components/AccountList";
 import AccountReturn from "@/components/accounts/AccountReturn";
@@ -22,7 +20,6 @@ interface PlanView { label: string; kind: string; strategyName: string | null; b
 interface AccountView { id: string; name: string; broker: string; cash: number; others?: "sell" | "keep"; positions: ManualPosition[]; plan: PlanView | null; log: EveningReport[]; updatedAt: string }
 interface ManualState { accounts: AccountView[]; prices: PriceBook | null; trades: ManualTrade[]; brokers: string[]; rates: FeeRates; today: string }
 
-const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 const post = (body: unknown) => fetchJob("/api/manual", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 interface PosRow { ticker: string; name: string; qty: string; avgPrice: string }
@@ -41,71 +38,6 @@ const formOf = (a: AccountView, today: string): Form => ({
 
 interface TradeForm { /** 고치는 기록 id (새 기록이면 없음) */ id?: string; ticker: string; name: string; side: "buy" | "sell"; qty: string; price: string; fee: string; date: string }
 
-function Guide({ r, onRecord, done }: { r: EveningReport; onRecord: (o: AutoOrder) => void; done: (o: AutoOrder) => boolean }) {
-  if (r.status === "error") return <div className="error">계산하지 못했습니다: {r.error}</div>;
-  if (r.status === "holiday") return <p className="help">{r.warnings[0] ?? "휴장일로 보고 건너뛰었습니다."}</p>;
-  const buy = r.orders.filter((o) => o.side === "buy").reduce((s, o) => s + o.amount, 0);
-  const sell = r.orders.filter((o) => o.side === "sell").reduce((s, o) => s + o.amount, 0);
-  const short = buy > (r.accountCash ?? 0) + sell;
-  const ordered = new Set(r.orders.map((o) => o.ticker));
-  return (
-    <div style={{ display: "grid", gap: 10 }}>
-      <div className="kpis">
-        <div className="kpi"><div className="k">기록한 계좌 평가액</div><div className="v">{won(r.accountTotal ?? 0)}</div><div className="s">예수금 {won(r.accountCash ?? 0)} · 시세 {r.dataDate}</div></div>
-        <div className="kpi"><div className="k">할 일</div><div className="v">{r.orders.length}건</div><div className="s">{r.kept ? "목표 보유와 같음 (보유 유지)" : "직접 주문할 것"}</div></div>
-      </div>
-      {r.orders.length > 0 && (
-        <div className="tablewrap"><table>
-          <thead><tr><th>구분</th><th>종목</th><th>수량</th><th>지금 → 목표</th><th>오늘 종가</th><th>금액</th><th>이유</th><th></th></tr></thead>
-          <tbody>{r.orders.map((o) => (
-            <tr key={o.ticker + o.side}>
-              <td style={{ color: o.side === "buy" ? "var(--bad)" : "var(--accent)", fontWeight: 600 }}>{o.side === "buy" ? "매수" : "매도"}</td>
-              <td>{o.name} <span className="help">{o.ticker}</span></td>
-              <td><b>{o.qty.toLocaleString("ko-KR")}주</b></td><td>{o.curQty} → {o.targetQty}</td><td>{won(o.price)}</td><td>{won(o.amount)}</td><td>{o.note ?? ""}</td>
-              <td>{done(o) ? <span className="badge ok">기록함</span> : <button onClick={() => onRecord(o)}>체결 기록</button>}</td>
-            </tr>
-          ))}</tbody>
-        </table></div>
-      )}
-      {r.targets && r.targets.length > 0 && (
-        <>
-          <b style={{ fontSize: 13 }}>전략상 목표 보유</b>
-          <Info>목표 수량 = 지금 계좌 평가액 × 전략 비중 ÷ 오늘 종가. 매일 실제 보유와 비교해 차이가 평가액의 2% 이상이면 안내합니다(전부 팔기·새로 사기는 작아도 안내). 백테스트와 같은 기준입니다.</Info>
-          <div className="tablewrap"><table>
-            <thead><tr><th>종목</th><th>지금</th><th>목표</th><th>차이</th><th>목표 비중</th><th>오늘 종가</th></tr></thead>
-            <tbody>{r.targets.map((t) => {
-              const d = t.targetQty - t.curQty;
-              return (
-                <tr key={t.ticker}>
-                  <td>{t.name} <span className="help">{t.ticker}</span>{t.outside ? <span className="help"> · 전략에 없는 종목</span> : null}</td>
-                  <td>{t.curQty.toLocaleString("ko-KR")}주</td><td><b>{t.targetQty.toLocaleString("ko-KR")}주</b></td>
-                  <td style={{ color: d > 0 ? "var(--bad)" : d < 0 ? "var(--accent)" : undefined }}>{d > 0 ? `+${d}` : d}주</td>
-                  <td>{t.outside ? "–" : `${(t.weight * 100).toFixed(1)}%`}</td><td>{t.price > 0 ? won(t.price) : "–"}</td>
-                </tr>
-              );
-            })}</tbody>
-          </table></div>
-        </>
-      )}
-      <Scores r={r} />
-      {short && <p className="help" style={{ color: "var(--bad)" }}>매수에 약 {won(buy)}이 필요한데 예수금과 매도 대금을 합쳐 약 {won((r.accountCash ?? 0) + sell)}입니다. 입금하거나 수량을 줄이세요.</p>}
-      {r.sellLevels.length > 0 && (
-        <>
-          <b style={{ fontSize: 13 }}>매도 기준 가격 (종가로 확인)</b>
-          <div className="tablewrap"><table>
-            <thead><tr><th>종목</th><th>기준 가격</th><th>오늘 종가</th><th>차이</th><th>규칙</th></tr></thead>
-            <tbody>{r.sellLevels.map((s, i) => (
-              <tr key={i}><td>{s.name} <span className="help">{s.ticker}</span></td><td>{won(s.price)} {s.kind === "take_profit" ? "이상" : "이하"}</td><td>{won(s.close)}</td><td>{s.gap >= 0 ? "+" : ""}{s.gap.toFixed(1)}%</td><td>{s.label}</td></tr>
-            ))}</tbody>
-          </table></div>
-          
-        </>
-      )}
-      <Notes r={r} />
-    </div>
-  );
-}
-
 export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) => void }) {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [st, setSt] = useState<ManualState | null>(null);
@@ -116,20 +48,21 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [sendTg, setSendTg] = useState(false);
+  const [tg, setTg] = useState<TgState | null>(null);
   const [delAsk, setDelAsk] = useState(false);
   /** 지우기를 한 번 누른 체결 기록 id (한 번 더 누르면 지움) */
   const [tradeDel, setTradeDel] = useState("");
-  const [open, setOpen] = useState(0);
   const [brokerText, setBrokerText] = useState<string | null>(null);
   const priceTried = useRef(false);
   const [reloadKey, setReloadKey] = useState(0);
 
   const load = useCallback(async () => {
-    const [m, l] = await Promise.all([
+    const [m, l, t] = await Promise.all([
       fetch("/api/manual", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/strategies", { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])),
+      fetch("/api/telegram", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
     ]);
+    if (t) setTg(t);
     if (m) {
       const want = new URLSearchParams(window.location.search).get("id") ?? "";
       setSt(m);
@@ -150,6 +83,10 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
       setAuth(a);
       if (!a.loggedIn) return;
       const m = await load();
+      if (m && new URLSearchParams(window.location.search).has("add")) {
+        setForm(emptyForm(m.today)); setDelAsk(false); setBrokerText(null);
+        try { window.history.replaceState(null, "", "/accounts"); } catch { /* 주소만 못 바꿈 */ }
+      }
       // 시세가 없는 보유 종목이 있으면 한 번 알아서 받아 옴 (수익률·수익금액 표시용)
       const missing = m?.accounts.some((x) => x.positions.some((p) => !m.prices?.map[p.ticker]));
       if (missing && !priceTried.current) {
@@ -169,20 +106,10 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
   const acc = st?.accounts.find((a) => a.id === sel) ?? null;
   const price = (t: string) => st?.prices?.map[t]?.close;
   const value = acc ? acc.cash + acc.positions.reduce((s, p) => s + p.qty * (price(p.ticker) ?? p.avgPrice), 0) : 0;
-  // 보유 평가 손익 (시세를 아는 종목만, 평균단가 대비)
-  const known = acc ? acc.positions.filter((p) => price(p.ticker)) : [];
-  const pnlSum = known.reduce((s, p) => s + (price(p.ticker)! - p.avgPrice) * p.qty, 0);
-  const costSum = known.reduce((s, p) => s + p.avgPrice * p.qty, 0);
-  const sign = (n: number) => `${n >= 0 ? "+" : "-"}${won(Math.abs(n))}`;
-  const rate = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
-  const tone = (n: number) => (n >= 0 ? "var(--bad)" : "var(--accent)");
   const trades = useMemo(() => (st?.trades ?? []).filter((t) => t.accountId === sel), [st, sel]);
   const last = acc?.log.find((r) => r.status === "ok") ?? acc?.log[0];
   // 그 안내 뒤에 같은 종목·방향으로 기록한 체결이 있으면 "기록함"
   const recorded = (o: AutoOrder) => !!last && trades.some((t) => t.ticker === o.ticker && t.side === o.side && t.at > last.ranAt);
-
-  const picked = form?.strategy.startsWith("saved:") ? lib.find((s) => `saved:${s.name}` === form.strategy) : null;
-  const nameOf = useNameOf(picked?.universe?.mode === "list" ? splitCodes(picked.universe.tickers) : []);
 
   const saveForm = () => form && act("save", async () => {
     const r: any = await post({
@@ -208,12 +135,12 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
 
   return (
     <>
-      <AppNav title="계좌" sub="직접 주문 · 평일 저녁 매매 안내" />
+      <AppNav title="계좌" sub="평일 저녁 계산 · 텔레그램 알림" />
       <main className="app">
         <section className="stack">
           <AccountList current={sel} reload={reloadKey} onPick={(id) => {
             if (!st?.accounts.some((a) => a.id === id)) return onSwitch ? onSwitch(id) : void (window.location.href = `/accounts?id=${id}`);
-            setSel(id); setForm(null); setTrade(null); setTradeDel(""); setOpen(0);
+            setSel(id); setForm(null); setTrade(null); setTradeDel("");
             try { window.history.replaceState(null, "", `/accounts?id=${id}`); } catch { /* 주소만 못 바꿈 */ }
           }}
             onAdd={st ? () => { setForm(emptyForm(st.today)); setDelAsk(false); setBrokerText(null); } : undefined} />
@@ -261,52 +188,15 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
               </div>
 
               <h3>전략</h3>
-              <label className="f">적용할 전략
-                <select value={form.strategy} onChange={(e) => {
-                  const v = e.target.value;
-                  const own = universeTickers(lib.find((x) => `saved:${x.name}` === v)?.universe);
-                  setForm({ ...form, strategy: v, ...(own ? { tickers: own } : {}) });
-                }}>
-                  <option value="">없음 (계좌만 기록)</option>
-                  {(() => {
-                    // 지금 계좌가 쓰는 전략이 보관함에 없으면(지웠거나 이름을 바꿈) 그대로 고를 수 있게
-                    const cur = st?.accounts.find((a) => a.id === form.id)?.plan?.strategyName;
-                    return cur && !lib.some((v) => v.name === cur) ? <option value={`saved:${cur}`}>{cur} (지금 쓰는 전략)</option> : null;
-                  })()}
-                  {lib.length > 0 && <optgroup label="내 전략 보관함">{lib.map((s) => <option key={s.name} value={`saved:${s.name}`}>{s.name}{s.cycle ? " (적립·분할 매도)" : s.builder ? " (조건 고르기)" : " (코드)"}</option>)}</optgroup>}
-                  <optgroup label="기본 전략">{STRATEGIES.map((s) => <option key={s.id} value={`builtin:${s.id}`}>{s.name}</option>)}</optgroup>
-                </select>
-              </label>
-              {form.strategy && (
-                <>
-                  {picked?.universe ? (
-                    <p className="help" style={{ marginTop: 10 }}>대상 종목: <b>{universeLabel(picked.universe, nameOf)}</b><Info>종목은 내 전략에 저장된 것을 씁니다. 백테스트 화면에서 바꿔 저장하면 여기도 따라 바뀝니다.</Info></p>
-                  ) : (<>
-                  <label className="f" style={{ marginTop: 10 }}>대상 종목 {picked?.cycle ? "(필수)" : "(비우면 전략 기본: 시총 상위 종목)"}
-                    <input value={form.tickers} placeholder="예: 069500, QQQ" onChange={(e) => setForm({ ...form, tickers: e.target.value })} />
-                  </label>
-                  <StockChips value={form.tickers} onChange={(v) => setForm((f) => f && ({ ...f, tickers: v }))} />
-                  <div style={{ marginTop: 6 }}>
-                    <StockSearch placeholder="종목 이름으로 찾아 추가" onPick={(s) => setForm((f) => f && ({ ...f, tickers: [...new Set([...f.tickers.split(/[\s,]+/).filter(Boolean), s.code])].join(", ") }))} />
-                  </div>
-                  <div className="btns" style={{ marginTop: 6 }}>
-                    {form.positions.length > 0 && <button onClick={() => setForm({ ...form, tickers: [...new Set([...form.tickers.split(/[\s,]+/).filter(Boolean), ...form.positions.map((p) => p.ticker)])].join(", ") })}>보유 종목 넣기</button>}
-                  </div>
-                  </>)}
-                  <div className="row" style={{ marginTop: 10 }}>
-                    <label className="f">운용 시작일<input type="date" value={form.startDate} max={st?.today} onChange={(e) => setForm({ ...form, startDate: e.target.value })} /></label>
-                  </div>
-                  <label className="f" style={{ marginTop: 10 }}><span>전략에 없는 보유 종목<Info>사고팔 수량은 이 계좌의 지금 평가액에 전략 비중을 곱해 정하고, 매수는 예수금과 매도 대금 안에서만 안내합니다.</Info></span>
-                    <select value={form.others} onChange={(e) => setForm({ ...form, others: e.target.value as "sell" | "keep" })}>
-                      <option value="sell">팔아서 전략 종목 사는 데 쓰기 (계좌 전체를 전략으로)</option>
-                      <option value="keep">그대로 두기 (나머지 금액만 전략으로)</option>
-                    </select>
-                  </label>
-                  <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 8 }}>
-                    <input type="checkbox" style={{ width: "auto", flex: "none" }} checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> 매일 저녁 계산·텔레그램 안내 켜기
-                  </label>
-                </>
-              )}
+              <StrategyFields form={form} setForm={(f) => setForm((cur) => cur && (typeof f === "function" ? f(cur) : f))} lib={lib} today={st?.today} allowNone
+                current={st?.accounts.find((a) => a.id === form.id)?.plan?.strategyName} extraTickers={form.positions.map((p) => p.ticker)}>
+                <label className="f" style={{ marginTop: 10 }}><span>전략에 없는 보유 종목<Info>사고팔 수량은 이 계좌의 지금 평가액에 전략 비중을 곱해 정하고, 매수는 예수금과 매도 대금 안에서만 안내합니다.</Info></span>
+                  <select value={form.others} onChange={(e) => setForm({ ...form, others: e.target.value as "sell" | "keep" })}>
+                    <option value="sell">팔아서 전략 종목 사는 데 쓰기 (계좌 전체를 전략으로)</option>
+                    <option value="keep">그대로 두기 (나머지 금액만 전략으로)</option>
+                  </select>
+                </label>
+              </StrategyFields>
               <div className="btns" style={{ marginTop: 12 }}>
                 <button className="primary" disabled={!!busy || !form.name.trim()} onClick={saveForm}>{busy === "save" ? "저장 중…" : "저장"}</button>
                 <button disabled={!!busy} onClick={() => setForm(null)}>닫기</button>
@@ -325,68 +215,15 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
             <div className="card"><p className="help">계좌를 고르거나 추가하세요.</p></div>
           ) : (
             <>
-              <div className="card">
-                <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>{acc.name} <span className="help" style={{ margin: 0 }}>{acc.broker}</span>
-                  <button style={{ marginLeft: "auto", fontWeight: 400 }} disabled={!!busy} onClick={() => { setForm(formOf(acc, st!.today)); setDelAsk(false); setBrokerText(null); }}>계좌·전략 고치기</button>
-                </h2>
-                <div className="kpis">
-                  <div className="kpi"><div className="k">평가액</div><div className="v">{won(value)}</div><div className="s">예수금 {won(acc.cash)} 포함</div></div>
-                  <div className="kpi"><div className="k">보유 평가 손익</div>
-                    <div className="v" style={{ color: known.length ? tone(pnlSum) : undefined }}>{known.length ? sign(pnlSum) : "–"}</div>
-                    <div className="s">{known.length ? `수익률 ${rate(costSum > 0 ? (pnlSum / costSum) * 100 : 0)} · 매입 ${won(costSum)}` : acc.positions.length ? "시세를 받으면 표시" : "보유 종목 없음"}</div></div>
-                  <div className="kpi"><div className="k">전략</div><div className="v" style={{ fontSize: 15 }}>{acc.plan ? acc.plan.label : "없음"}</div><div className="s">{acc.plan ? `${acc.plan.startDate}부터 · ${acc.plan.enabled ? "켜짐" : "꺼짐"}` : "고치기에서 전략을 정하면 매일 안내"}</div></div>
-                </div>
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8 }}>
-                  <button disabled={!!busy} onClick={() => act("prices", refreshPrices)}>{busy === "prices" ? "시세 받는 중…" : "시세 새로 받기"}</button>
-                  <span className="help" style={{ margin: 0 }}>{st?.prices ? `시세 ${st.prices.at.slice(0, 10)} 받음 (종가)` : "아직 시세 없음: 평가액은 평균단가로 계산"}</span>
-                </div>
-                {acc.positions.length > 0 && (
-                  <div className="tablewrap" style={{ marginTop: 10 }}><table>
-                    <thead><tr><th>종목</th><th>수량</th><th>평균단가</th><th>종가</th><th>매입 금액</th><th>평가액</th><th>수익금액</th><th>수익률</th></tr></thead>
-                    <tbody>{acc.positions.map((p) => {
-                      const px = price(p.ticker);
-                      const pnl = px ? (px - p.avgPrice) * p.qty : null;
-                      return (
-                        <tr key={p.ticker}>
-                          <td>{p.name ?? p.ticker} <span className="help">{p.ticker}</span></td><td>{p.qty.toLocaleString("ko-KR")}주</td><td>{won(p.avgPrice)}</td>
-                          <td>{px ? won(px) : "–"}</td><td>{won(p.qty * p.avgPrice)}</td><td>{won(p.qty * (px ?? p.avgPrice))}</td>
-                          <td style={{ color: pnl == null ? undefined : tone(pnl) }}>{pnl == null ? "–" : sign(pnl)}</td>
-                          <td style={{ color: pnl == null ? undefined : tone(pnl) }}>{pnl == null || !(p.avgPrice > 0) ? "–" : rate((px! / p.avgPrice - 1) * 100)}</td>
-                        </tr>
-                      );
-                    })}</tbody>
-                    {known.length > 0 && (
-                      <tfoot><tr style={{ fontWeight: 600 }}>
-                        <td>합계</td><td></td><td></td><td></td><td>{won(costSum)}</td><td>{won(costSum + pnlSum)}</td>
-                        <td style={{ color: tone(pnlSum) }}>{sign(pnlSum)}</td><td style={{ color: tone(pnlSum) }}>{rate(costSum > 0 ? (pnlSum / costSum) * 100 : 0)}</td>
-                      </tr></tfoot>
-                    )}
-                  </table></div>
-                )}
-              </div>
-
-              <div className="card">
-                <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>다음 거래일 할 일
-                  <Info>증권사 앱에서 주문한 뒤 &quot;체결 기록&quot;으로 넣으세요.</Info>
-                  <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center", fontSize: 12, fontWeight: 400 }}>
-                    <label style={{ display: "flex", gap: 4, alignItems: "center" }}><input type="checkbox" style={{ width: "auto", flex: "none" }} checked={sendTg} onChange={(e) => setSendTg(e.target.checked)} />텔레그램으로도</label>
-                    <button disabled={!!busy || !acc.plan} onClick={() => act("run", () => post({ action: "run", accountId: acc.id, notify: sendTg })).then(() => setOpen(0))}>{busy === "run" ? "계산 중…" : "지금 계산해 보기"}</button>
-                  </span>
-                </h2>
-                {!acc.plan ? <p className="help">전략이 없습니다. "계좌·전략 고치기"에서 정하세요.</p>
-                  : !acc.log.length ? <p className="help">아직 계산 기록이 없습니다.</p> : (
-                    <div style={{ display: "grid", gap: 8 }}>
-                      {acc.log.map((r, i) => (
-                        <div key={r.runDate + r.trigger + i} style={{ borderTop: i ? "1px solid var(--border)" : "none", paddingTop: i ? 8 : 0 }}>
-                          <button style={{ width: "100%", textAlign: "left" }} onClick={() => setOpen(open === i ? -1 : i)}>
-                            <b>{r.runDate}</b> {r.trigger === "manual" ? "직접" : "자동"} · {r.label} · {r.status === "ok" ? `할 일 ${r.orders.length}건` : r.status === "holiday" ? "휴장" : "오류"}
-                          </button>
-                          {open === i && <div style={{ marginTop: 8 }}><Guide r={r} onRecord={startTrade} done={(o) => r === last && recorded(o)} /></div>}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-              </div>
+              <HoldingsCard name={acc.name} sub={`${acc.broker} · 직접 주문`}
+                rows={acc.positions.map((p) => ({ ticker: p.ticker, name: p.name ?? "", qty: p.qty, avgPrice: p.avgPrice, price: price(p.ticker) ?? null }))}
+                cash={acc.cash} total={value} at={st?.prices ? `시세 ${st.prices.at.slice(0, 10)} 종가 · 잔고는 체결 기록으로` : "아직 시세 없음: 평가액은 평균단가로 계산"}
+                plan={acc.plan} busy={!!busy} refreshing={busy === "prices"} editLabel="계좌·전략 고치기"
+                onRefresh={() => act("prices", refreshPrices)} onEdit={() => { setForm(formOf(acc, st!.today)); setDelAsk(false); setBrokerText(null); }} />
+              <LogCard title="저녁 계산 결과" mode="manual" log={acc.log} busy={!!busy} canRun={!!acc.plan} running={busy === "run"} tgLinked={!!tg?.linked}
+                info={<>증권사 앱에서 주문한 뒤 &quot;체결 기록&quot;으로 넣으세요.</>}
+                onRun={(notify) => act("run", () => post({ action: "run", accountId: acc.id, notify }))}
+                onRecord={startTrade} done={(r, o) => r === last && recorded(o)} />
 
               <div className="card">
                 <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>체결 기록
@@ -435,6 +272,7 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
             </>
           )}
           {sel && <Ledger key={sel} id={sel} onChanged={load} />}
+          <TelegramCard tg={tg} busy={busy} act={act} post={(url, body) => fetchJob(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })} />
         </section>
       </main>
     </>
