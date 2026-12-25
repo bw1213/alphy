@@ -1,5 +1,6 @@
 import { rsi, sma, stdev } from "./indicators";
 import type { StopOrder } from "./types";
+import { marketOf } from "../data/market";
 
 export type Field = "open" | "high" | "low" | "close" | "volume";
 
@@ -154,6 +155,9 @@ export class StrategyContext {
   }
 }
 
+/** 끝날에 한쪽 시장만 쉰 것으로 보는 최대 간격(일). 더 벌어지면 시세가 끊긴 것으로 봄 */
+const CLOSED_MAX_DAYS = 7;
+
 export function buildPanel(data: Record<string, { date: string; open: number; high: number; low: number; close: number; volume: number }[]>,
                            bench?: { date: string; close: number }[] | null): Panel {
   const tickers = Object.keys(data).filter((t) => data[t].length > 0);
@@ -166,6 +170,14 @@ export function buildPanel(data: Record<string, { date: string; open: number; hi
     dates, tickers, open: mk(), high: mk(), low: mk(), close: mk(), closeFilled: mk(), volume: mk(),
     index: new Map(tickers.map((t, k) => [t, k])), bench: null,
   };
+  const end = dates[dates.length - 1];
+  const lastOf = (t: string) => data[t][data[t].length - 1].date;
+  const marketEnd: Record<string, string> = {};
+  for (const t of tickers) { const m = marketOf(t); if (m && !(marketEnd[m] >= lastOf(t))) marketEnd[m] = lastOf(t); }
+  const marketClosedAtEnd = (t: string) => {
+    const m = marketOf(t), last = lastOf(t);
+    return !!m && last < end && marketEnd[m] === last && (Date.parse(end) - Date.parse(last)) / 864e5 <= CLOSED_MAX_DAYS;
+  };
   tickers.forEach((t, k) => {
     for (const b of data[t]) {
       const j = di.get(b.date)!;
@@ -174,8 +186,8 @@ export function buildPanel(data: Record<string, { date: string; open: number; hi
     }
     // 첫 시세와 마지막 시세 사이에 빠진 날(그 시장의 휴장일 — 한국·미국 종목을 섞으면 서로 휴일이 다름)은
     // 직전 종가로 채우고 거래량 0 (그날은 매매 안 됨). 이동평균·수익률이 NaN 이 되지 않게.
-    // 첫 시세 전(상장 전)과 마지막 시세 뒤(상장폐지)는 그대로 NaN
-    const first = di.get(data[t][0].date)!, lastJ = di.get(data[t][data[t].length - 1].date)!;
+    // 첫 시세 전(상장 전)과 마지막 시세 뒤(상장폐지)는 그대로 NaN. 마지막 날 그 시장 전체가 쉰 것이면 끝까지 채움
+    const first = di.get(data[t][0].date)!, lastJ = marketClosedAtEnd(t) ? dates.length : di.get(lastOf(t))!;
     let last = NaN;
     for (let j = 0; j < dates.length; j++) {
       if (!Number.isNaN(p.close[k][j])) last = p.close[k][j];
