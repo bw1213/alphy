@@ -252,8 +252,10 @@ const allowed = (t) => {
   if (p.turn === 1 && R(t, 252) > 0 && R(t, 21) < 0) return false;
   return true;
 };
-const parks = p.park === 1 ? ctx.tickers.filter((t) => ctx.close(t) > 0 && Number.isFinite(vol(t)) && vol(t) * Math.sqrt(252) < 0.03) : [];
-const park = parks.sort((a, b) => vol(a) - vol(b))[0] ?? null;
+// 분배락으로 떨어진 날 때문에 금리 ETF가 출렁이는 종목으로 보이지 않게 분배금을 넣고 잼
+const volTR = (t) => { const was = ctx.tr; ctx.tr = true; const v = vol(t); ctx.tr = was; return v; };
+const parks = p.park === 1 ? ctx.tickers.filter((t) => ctx.close(t) > 0 && volTR(t) * Math.sqrt(252) < 0.03) : [];
+const park = parks.sort((a, b) => volTR(a) - volTR(b))[0] ?? null;
 const parkRest = (w) => {
   if (!park) return w;
   const rest = 1 - Object.values(w).reduce((a, b) => a + b, 0);

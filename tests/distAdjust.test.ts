@@ -92,3 +92,30 @@ describe("loadData: 국내 ETF 분배금 이중 반영 막기", () => {
     expect(r.taxFree).toEqual(["069500"]);
   }, 20000);
 });
+
+describe("loadData: 끝 날짜 뒤에 상장한 종목 채우기", () => {
+  const cwd = process.cwd();
+  afterEach(() => { process.chdir(cwd); vi.unstubAllGlobals(); vi.resetModules(); });
+
+  it("끝 날짜 전 구간도 대용 지수로 채우고, 모든 시세를 끝 날짜에서 자름", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "alphy-end-"));
+    process.chdir(dir);
+    const ds: string[] = [];
+    for (const d = new Date("2024-01-02T00:00:00Z"); ds.length < 300; d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() % 6) ds.push(d.toISOString().slice(0, 10));
+    const listed = ds[200], end = ds[100];
+    const market = [{ id: "t", label: "t", daily: async (code: string) => ds.filter((d) => code !== "360750" || d >= listed).map((d, i) => bar(d, 10_000 + i)) }];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ chart: { result: [{ meta: { gmtoffset: 0 }, events: {} }] } }))));
+    try {
+      vi.resetModules();
+      const { loadData } = await import("@/lib/data/server");
+      const r = await loadData({ source: "kis", start: ds[0], end, tickers: ["360750", "069500"], indices: false, backfill: { "360750": { chain: ["069500"], lev: 1, fee: 0 } } }, { kisDividendCred: null, market });
+      expect(r.data["360750"]).toHaveLength(101);
+      expect(r.data["360750"].at(-1)!.date).toBe(end);
+      expect(r.data["069500"].at(-1)!.date).toBe(end);
+      expect(r.benchmark!.at(-1)!.date).toBe(end);
+    } finally {
+      process.chdir(cwd);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 20000);
+});

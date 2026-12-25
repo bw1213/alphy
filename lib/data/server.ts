@@ -243,6 +243,10 @@ export interface LoadOptions {
 }
 
 export async function loadData(req: DataRequest, opts: LoadOptions = {}): Promise<DataResponse> {
+  // 끝 날짜 뒤에 상장한 종목도 채우려면 상장 뒤 시세가 있어야 하므로 오늘까지 받아 채운 다음 자름
+  if (req.backfill && req.tickers?.length && req.source !== "synthetic" && req.end < today()) {
+    return clipEnd(await loadData({ ...req, end: today() }, opts), req.end);
+  }
   const out = await loadPrices(req, opts);
   if (req.source !== "synthetic") out.taxFree = Object.keys(out.data).filter((c) => isKrCode(c) && (isKrEtf(c) || krType(c) === "ETN"));
   if (req.indices !== false) await addIndices(out, req);
@@ -265,6 +269,17 @@ export async function loadData(req: DataRequest, opts: LoadOptions = {}): Promis
     } catch (e) { out.warnings.push(`상장 전 기간 채우기 실패: ${(e as Error).message}`); }
   }
   return out;
+}
+
+function clipEnd(d: DataResponse, end: string): DataResponse {
+  const cut = <T extends { date: string }>(x: T[]) => x.filter((b) => b.date <= end);
+  const cutAll = <T extends { date: string }>(o: Record<string, T[]>) => Object.fromEntries(Object.entries(o).map(([t, x]) => [t, cut(x)]));
+  return {
+    ...d, data: cutAll(d.data), benchmark: d.benchmark && cut(d.benchmark),
+    ...(d.dividends ? { dividends: cutAll(d.dividends) } : {}),
+    ...(d.fx ? { fx: cut(d.fx) } : {}),
+    ...(d.indices ? { indices: d.indices.map((x) => ({ ...x, bars: cut(x.bars) })) } : {}),
+  };
 }
 
 /** 야후의 KOSPI 지수 (1996-12~) */
