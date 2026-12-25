@@ -124,6 +124,16 @@ describe("applyBackfill", () => {
     expect(rateBars([["2000-01-01", 2]], "2020-01-01", "2020-12-31").length).toBeGreaterThan(250);
   });
 
+  it("금리 대용은 다른 종목이 있는 날에만 만듦 (모든 시장이 쉬는 평일을 새로 끼워 넣지 않음)", async () => {
+    const open = days.filter((_, k) => k % 7 !== 3);
+    const out: BackfillTarget = { data: { "453010": target.map((b) => ({ ...b })), "005930": walk(open, 100, ret) }, warnings: [] };
+    await applyBackfill(out, { start: days[0], end: days.at(-1)!, backfill: { "453010": "auto" } }, { loadTickers: async () => ({ data: {} }), yahoo: async () => [] });
+    const cal = new Set(open);
+    const filled = out.data["453010"].filter((b) => b.date < t0);
+    expect(filled.length).toBeGreaterThan(0);
+    expect(filled.every((b) => cal.has(b.date))).toBe(true);
+  });
+
   it("선물(GC=F)은 종목이 아니라 야후 시세로 받음", async () => {
     const asked: string[] = [];
     const out: BackfillTarget = { data: { GLD: target.map((b) => ({ ...b })) }, warnings: [], fx: days.map((date) => ({ date, close: 1000 })) };

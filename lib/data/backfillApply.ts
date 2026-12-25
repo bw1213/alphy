@@ -89,8 +89,13 @@ export async function applyBackfill(out: BackfillTarget, req: { start: string; e
     catch { failed.push(id); }
   }
   const firstNeeded = plan.reduce((m, p) => (out.data[p.t][0].date > m ? out.data[p.t][0].date : m), req.start);
-  series.set("RATE:KR", { bars: rateBars(KR_BASE_RATE, req.start, firstNeeded), divs: [], cur: "KRW", krw: true });
-  if (irx?.length) series.set("RATE:US", { bars: rateBars(irx, req.start, firstNeeded), divs: [], cur: "USD", krw: false });
+  const cal = new Set<string>();
+  for (const b of Object.values(out.data)) for (const x of b) cal.add(x.date);
+  for (const s of series.values()) for (const x of s.bars) cal.add(x.date);
+  const calStart = [...cal].reduce((m, d) => (d < m ? d : m), "9999");
+  const onCal = (bars: Bar[]) => bars.filter((b) => b.date < calStart || cal.has(b.date));
+  series.set("RATE:KR", { bars: onCal(rateBars(KR_BASE_RATE, req.start, firstNeeded)), divs: [], cur: "KRW", krw: true });
+  if (irx?.length) series.set("RATE:US", { bars: onCal(rateBars(irx, req.start, firstNeeded)), divs: [], cur: "USD", krw: false });
   const fxAt = fx?.length ? fxFn(fx) : null;
   const rfKr = (d: string) => rateAt(KR_BASE_RATE, d);
   const rfUs = irx?.length ? (d: string) => rateAt(irx!, d) : (d: string) => 0.02;
