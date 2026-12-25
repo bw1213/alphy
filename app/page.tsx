@@ -368,6 +368,7 @@ export default function Page() {
     // 미국 종목 비용은 서버가 미국 시세를 원화로 바꿔 준 경우(fx 있음)에만
     const costs: CostSettings = {
       commission: Number(commission) / 100, slippage: Number(slippage) / 100, sellTax: sellTax.trim() === "" ? null : Number(sellTax) / 100,
+      ...(data.taxFree ? { taxFree: data.taxFree } : {}),
       ...(data.fx ? { us: { commission: (Number(usCommission) || 0) / 100, fx: (Number(usFx) || 0) / 100 } } : {}),
     };
     const krTax = divTax.trim() === "" ? KR_DIVIDEND_TAX : Number(divTax) / 100;

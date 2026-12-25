@@ -276,7 +276,7 @@ export async function backtestReport(r: DiagBacktestRequest, e: Env = process.en
   const pct = (v: unknown, dflt: number) => (Number.isFinite(Number(v)) && v != null && Number(v) >= 0 && Number(v) <= 5 ? Number(v) : dflt) / 100;
   const oc = r.costs ?? {};
   const costs = {
-    commission: pct(oc.commission, def.commission), slippage: pct(oc.slippage, def.slippage), sellTax: def.sellTax == null ? null : def.sellTax / 100,
+    commission: pct(oc.commission, def.commission), slippage: pct(oc.slippage, def.slippage), sellTax: def.sellTax == null ? null : def.sellTax / 100, ...(d.taxFree ? { taxFree: d.taxFree } : {}),
     ...(d.fx ? { us: { commission: pct(oc.usCommission, def.usCommission), fx: pct(oc.usFx, def.usFx) } } : {}),
   };
   const rb = r.rebalance;

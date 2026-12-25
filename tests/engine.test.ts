@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runBacktest, rebalanceDays } from "@/lib/engine/engine";
+import { sellFeeRate } from "@/lib/engine/costs";
 import { summarize } from "@/lib/engine/metrics";
 import { businessDays, syntheticData, syntheticSeries } from "@/lib/data/synthetic";
 import { parseFchart, parseMarketSumHtml } from "@/lib/data/naver";
@@ -37,6 +38,22 @@ describe("engine", () => {
     } });
     expect(peek).toBe(0);
     expect(res.trades[0].date).toBe(B[2].date);
+  });
+
+  it("한 시장만 쉬는 날 못 한 리밸런싱 주문은 다음 거래일에 이어서 하고, 나머지는 그대로 둠", () => {
+    const flat = A.slice(0, 8).map((b) => ({ ...b, open: 100, high: 100, low: 100, close: 100 }));
+    const KR = flat.filter((_, k) => k !== 4);
+    const run = (from: Record<string, number>, to: Record<string, number>) => runBacktest({ data: { KR, US: flat }, costs: noCost, initialCash: 1e6, settings: base,
+      strategy: (c) => (c.dayIndex === 0 ? from : c.dayIndex === 3 ? to : null) }).trades.map((t) => [t.date, t.side, t.ticker, t.qty]);
+    const d = (k: number) => flat[k].date;
+    expect(run({ US: 1 }, { US: 0.5, KR: 0.5 })).toEqual([[d(1), "BUY", "US", 10000], [d(4), "SELL", "US", 5000], [d(5), "BUY", "KR", 5000]]);
+    expect(run({ KR: 1 }, { US: 1 })).toEqual([[d(1), "BUY", "KR", 10000], [d(5), "SELL", "KR", 10000], [d(5), "BUY", "US", 10000]]);
+  });
+
+  it("거래세 없는 종목(ETF)은 팔 때 수수료만", () => {
+    const c = { commission: 0.001, slippage: 0, sellTax: null, taxFree: ["069500"] };
+    expect(sellFeeRate(c, "069500", 2026)).toBeCloseTo(0.001, 10);
+    expect(sellFeeRate(c, "005930", 2026)).toBeCloseTo(0.003, 10);
   });
 
   it("리밸런싱 체결 가격: 최악은 고가 매수·저가 매도, 중간은 시가와의 중간", () => {

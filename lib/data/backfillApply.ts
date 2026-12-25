@@ -85,7 +85,8 @@ export async function applyBackfill(out: BackfillTarget, req: { start: string; e
   const needIrx = ids.includes("RATE:US") || plan.some((p) => p.spec.lev !== 1);
   if (needIrx) { try { irx = (await deps.yahoo("^IRX")).map((b) => [b.date, b.close] as [string, number]); } catch { irx = null; } }
   for (const id of ids.filter(isYahooOnly)) {
-    try { const b = await deps.yahoo(id); if (b.length) series.set(id, { bars: b, divs: [], cur: proxyCurrency(id), krw: false }); else failed.push(id); }
+    // 선물은 일요일 저녁 장이 따로 온다: 두면 그날만 거래되는 날이 생김
+    try { const b = (await deps.yahoo(id)).filter((x) => new Date(x.date).getUTCDay() !== 0); if (b.length) series.set(id, { bars: b, divs: [], cur: proxyCurrency(id), krw: false }); else failed.push(id); }
     catch { failed.push(id); }
   }
   const firstNeeded = plan.reduce((m, p) => (out.data[p.t][0].date > m ? out.data[p.t][0].date : m), req.start);
