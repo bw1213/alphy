@@ -93,6 +93,19 @@ describe("모멘텀 회전 (조절 많은 버전)", () => {
     const all = firstBuys(run("rotation_plus", { CASH: walk(0.0001, 0), DOWN: walk(-0.002, 0.01) }, { ...p, park: 1 }));
     expect(all.CASH).toBeCloseTo(1, 1);
   });
+  it("금리 ETF가 분배락으로 뚝 떨어져도 남는 현금을 받음", () => {
+    const p = { ...defaults("rotation_plus"), park: 1 };
+    const signal = 252, ex = signal - 10;
+    const CASH = walk(0.0001, 0).map((b, i) => { const c = b.close * (i >= ex ? 0.97 : 1); return { ...b, open: c, high: c, low: c, close: c }; });
+    const res = runBacktest({
+      data: { CASH, DOWN: walk(-0.002, 0.01) }, strategy: (ctx) => def("rotation_plus").targetWeights(ctx, p),
+      dividends: { CASH: [{ date: dates[ex], amount: walk(0.0001, 0)[ex].close * 0.03 }] }, dividendTax: 0,
+      settings: { rebalance: "D", stopLoss: null, takeProfit: null, rebalanceBand: 0.02, warmup: signal + 1 },
+      costs: { commission: 0, slippage: 0, sellTax: 0 }, initialCash: 1e8,
+    });
+    expect(firstBuys(res).CASH).toBeCloseTo(1, 1);
+    expect(res.trades[0].date).toBe(dates[signal + 1]);
+  });
   it("여러 설정 평균: 종목 수 N·N-1 로 고른 비중의 평균", () => {
     const w = firstBuys(run("rotation_plus", data(), { ...defaults("rotation_plus"), topK: 2, ens: 1 }));
     expect(w.A).toBeCloseTo(0.75, 1);
