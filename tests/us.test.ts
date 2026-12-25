@@ -133,6 +133,21 @@ describe("한국·미국 휴일이 다른 종목 섞기", () => {
     const kr = P.index.get("KR")!;
     expect(Number.isNaN(P.close[kr][3])).toBe(true); // 마지막 시세 뒤는 비움 (상장폐지 판단용)
   });
+
+  it("마지막 날 한쪽 시장만 쉬어도 그 시장 종목이 지금 신호에 들어감, 시세가 끊긴 종목은 빠짐", () => {
+    const bar = (date: string, c: number) => ({ date, open: c, high: c, low: c, close: c, volume: 10 });
+    const days = ["2026-12-28", "2026-12-29", "2026-12-30"];
+    const signal = (data: Record<string, ReturnType<typeof bar>[]>) => runBacktest({ data, initialCash: 1e8, settings: { rebalance: "D", stopLoss: null, takeProfit: null, rebalanceBand: 0.02, warmup: 0 },
+      strategy: (c) => c.equal(c.tickers.filter((t) => c.close(t) > 0)) }).signal!;
+    const krClosed = { "069500": days.map((d) => bar(d, 100)), "000660": [bar(days[0], 50)], SPY: [...days, "2026-12-31"].map((d) => bar(d, 10)) };
+    const a = signal(krClosed);
+    expect(a.date).toBe("2026-12-31");
+    expect(a.picks.map((x) => x.ticker).sort()).toEqual(["069500", "SPY"]);
+    const usClosed = { SPY: days.map((d) => bar(d, 10)), "069500": [...days, "2026-12-31"].map((d) => bar(d, 100)) };
+    expect(signal(usClosed).picks.map((x) => x.ticker).sort()).toEqual(["069500", "SPY"]);
+    const longGone = { "069500": days.map((d) => bar(d, 100)), SPY: [...days, "2027-01-11"].map((d) => bar(d, 10)) };
+    expect(signal(longGone).picks.map((x) => x.ticker)).toEqual(["SPY"]);
+  });
 });
 
 describe("한국투자증권 해외 시세", () => {
