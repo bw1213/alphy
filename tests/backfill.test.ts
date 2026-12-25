@@ -134,6 +134,15 @@ describe("applyBackfill", () => {
     expect(filled.every((b) => cal.has(b.date))).toBe(true);
   });
 
+  it("선물의 일요일 장 막대는 빼고 이어 붙임", async () => {
+    const sunday = "2000-01-02";
+    const out: BackfillTarget = { data: { GLD: target.map((b) => ({ ...b })) }, warnings: [], fx: days.map((date) => ({ date, close: 1000 })) };
+    const withSunday = [...proxy, { ...proxy[0], date: sunday }].sort((a, b) => a.date.localeCompare(b.date));
+    await applyBackfill(out, { start: "1999-12-20", end: days.at(-1)!, backfill: { "*": "auto" } }, { loadTickers: async () => ({ data: {} }), yahoo: async () => withSunday });
+    expect(out.data.GLD.every((b) => new Date(b.date).getUTCDay() !== 0)).toBe(true);
+    expect(out.data.GLD.length).toBeGreaterThan(target.length);
+  });
+
   it("선물(GC=F)은 종목이 아니라 야후 시세로 받음", async () => {
     const asked: string[] = [];
     const out: BackfillTarget = { data: { GLD: target.map((b) => ({ ...b })) }, warnings: [], fx: days.map((date) => ({ date, close: 1000 })) };

@@ -171,7 +171,7 @@ export function rateBars(table: [string, number][], from: string, to: string): B
     const d = new Date(t);
     if (d.getUTCDay() === 0 || d.getUTCDay() === 6) continue;
     const date = d.toISOString().slice(0, 10);
-    if (out.length) px *= 1 + rateAt(table, date) / 252;
+    if (out.length) px *= 1 + rateAt(table, date) / 261; // 휴일도 포함한 평일 수
     out.push({ date, open: px, high: px, low: px, close: px, volume: 1 });
   }
   return out;

@@ -16,6 +16,8 @@ import { isDistributionAdjusted, undoDistributionAdjust } from "./distAdjust";
 import { credentialsFor, type KisCredentials } from "../kis/config";
 import { exDateFromRecord, kisDividendRows, kisRawMonthly, kisUsDividendRows, mergeDividends, toEngineDividends, toEngineUsDividends, type KisDividendRow } from "../kis/dividends";
 import { getClient } from "../kis/client";
+import { kisAnyEnv } from "../kis/userkeys";
+import { OWNER_ID } from "../settings/userdir";
 import { firstOk, longestDaily, supports, type MarketData } from "../market/provider";
 import { marketSources } from "../market/sources";
 
@@ -58,6 +60,8 @@ export interface DataResponse {
   dividends?: DividendData;
   /** 원/달러 환율 (미국 종목이 있을 때) */
   fx?: { date: string; close: number }[];
+  /** 팔 때 증권거래세가 없는 국내 종목 (ETF·ETN) */
+  taxFree?: string[];
   /** 상장 전 기간을 지수로 채운 종목 (그래프에 다른 색으로 표시) */
   backfilled?: BackfillNote[];
   /** 항상 보여 주는 비교 지수 (S&P 500·KOSPI, 원화). 못 받은 지수는 빠짐 */
@@ -240,6 +244,7 @@ export interface LoadOptions {
 
 export async function loadData(req: DataRequest, opts: LoadOptions = {}): Promise<DataResponse> {
   const out = await loadPrices(req, opts);
+  if (req.source !== "synthetic") out.taxFree = Object.keys(out.data).filter((c) => isKrCode(c) && (isKrEtf(c) || krType(c) === "ETN"));
   if (req.indices !== false) await addIndices(out, req);
   if (req.source === "synthetic") return out;
   if (req.dividends === false) {
@@ -402,13 +407,14 @@ const fullBars = new WeakMap<DataResponse, Record<string, Bar[]>>();
 
 const withFull = (out: DataResponse, full: Record<string, Bar[]>) => { fullBars.set(out, full); return out; };
 
-const isKrEtf = (code: string) => {
-  try { return lookupCodes([code])[0]?.type === "ETF"; } catch { return false; }
+const krType = (code: string) => {
+  try { return lookupCodes([code])[0]?.type; } catch { return undefined; }
 };
+const isKrEtf = (code: string) => krType(code) === "ETF";
 
 /**
  * 국내 ETF 시세에 분배금이 이미 들어 있으면(네이버 수정주가) 원래 가격으로 되돌린다. 그래야 분배금을 따로 더해도 두 번 세지 않는다.
- * 한국투자증권 원주가 월봉이 있으면 그걸로 판단하고, 없으면 네이버 시세의 ETF 만 반영된 것으로 본다.
+ * 한국투자증권 원주가 월봉이 있으면 그걸로 판단하고, 없으면 ETF 는 반영된 것으로 본다 (네이버·증권사 수정주가 모두 분배금 반영).
  */
 function restoreRawPrices(codes: string[], req: DataRequest, out: DataResponse, yahoo: PromiseSettledResult<Dividend[]>[], kis: (PromiseSettledResult<KisDividendCache> | null)[]) {
   const fixed: string[] = [];
@@ -424,7 +430,7 @@ function restoreRawPrices(codes: string[], req: DataRequest, out: DataResponse, 
     if (!divs.length) return;
     const undone = undoDistributionAdjust(bars, divs);
     const judged = kv?.raw ? isDistributionAdjusted(bars, undone, kv.raw) : null;
-    if (judged ?? ((req.source ?? "naver") === "naver" && isKrEtf(code))) {
+    if (judged ?? isKrEtf(code)) {
       out.data[code] = clip(undone, clipped[0].date, clipped[clipped.length - 1].date);
       fixed.push(code);
     }
@@ -435,7 +441,7 @@ function restoreRawPrices(codes: string[], req: DataRequest, out: DataResponse, 
 async function onlineDividends(codes: string[], req: DataRequest, out: DataResponse, opts: LoadOptions = {}, attach = true): Promise<DividendData> {
   const yahoo = await pool(codes, 3, (c) => cachedDividends(c));
   // 한국투자증권(한국: 예탁원 배당 일정, 미국: 해외주식 권리) 먼저, 없거나 실패하면 Yahoo
-  const cred = opts.kisDividendCred === undefined ? credentialsFor("real") : opts.kisDividendCred;
+  const cred = opts.kisDividendCred === undefined ? credentialsFor("real", kisAnyEnv({ id: OWNER_ID })) : opts.kisDividendCred;
   const usCodes = codes.filter((c) => !isKrCode(c));
   const usMarket = new Map<string, string>();
   if (cred && usCodes.length) { try { for (const u of await cachedUsMaster()) usMarket.set(u.code, u.market); } catch { /* 모르면 NASDAQ 로 시도 */ } }

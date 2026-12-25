@@ -48,7 +48,7 @@ describe("loadData: 국내 ETF 분배금 이중 반영 막기", () => {
   const cwd = process.cwd();
   afterEach(() => { process.chdir(cwd); vi.unstubAllGlobals(); vi.resetModules(); });
 
-  async function load(dividends: boolean) {
+  async function load(dividends: boolean, source: "naver" | "kis" = "naver") {
     const dir = mkdtempSync(path.join(os.tmpdir(), "alphy-dist-"));
     process.chdir(dir);
     const ds: string[] = [];
@@ -67,7 +67,8 @@ describe("loadData: 국내 ETF 분배금 이중 반영 막기", () => {
     try {
       vi.resetModules();
       const { loadData } = await import("@/lib/data/server");
-      return await loadData({ source: "naver", start: "2024-01-02", end: "2024-03-29", tickers: ["069500", "005930"], dividends, indices: false }, { kisDividendCred: null });
+      const market = [{ id: "t", label: "t", daily: async () => ds.map((d) => bar(d, px(d))) }];
+      return await loadData({ source, start: "2024-01-02", end: "2024-03-29", tickers: ["069500", "005930"], dividends, indices: false }, { kisDividendCred: null, market });
     } finally {
       process.chdir(cwd);
       rmSync(dir, { recursive: true, force: true });
@@ -82,5 +83,12 @@ describe("loadData: 국내 ETF 분배금 이중 반영 막기", () => {
       expect(r.warnings.join(" ")).toMatch(/069500: 시세에 분배금이 이미 들어 있어/);
       if (!dividends) expect(r.dividends).toBeUndefined();
     }
+  }, 20000);
+
+  it("증권사 시세도 원주가를 못 받으면 ETF 는 되돌림, 거래세 없는 종목으로 표시", async () => {
+    const r = await load(true, "kis");
+    expect(r.data["069500"].every((b) => Math.abs(b.close - 10_000) < 1e-6)).toBe(true);
+    expect(r.data["005930"][0].close).toBe(9_700);
+    expect(r.taxFree).toEqual(["069500"]);
   }, 20000);
 });

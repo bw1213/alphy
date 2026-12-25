@@ -4,7 +4,7 @@
  * 타이밍 규칙 (미래 데이터 사용 방지)
  *  - t일 장 마감 후: 전략이 t일까지의 데이터로 목표 비중 결정, 손절/익절 조건 확인
  *  - t+1일 시가: 매도 먼저, 그 다음 매수 (정수 주)
- *  - 거래정지(거래량 0)·가격 없음 종목은 그날 매매하지 않음
+ *  - 거래정지(거래량 0)·가격 없음 종목은 그날 매매하지 않음. 리밸런싱 주문은 며칠 안에 거래되면 그때 이어서 체결
  *  - 장중 매도(settings.intraday): 시가 체결 뒤, 손절·익절과 전략이 걸어 둔 매도 가격(ctx.stops)을
  *    그날 저가·고가로 확인해 닿으면 그 가격(시가가 이미 넘었으면 시가)에 판다. 종가 기준 손절·익절은 하지 않음
  */
@@ -38,6 +38,9 @@ export interface RunOptions {
 
 /** 데이터가 끝나고 이만큼(영업일) 지나도 시세가 없으면 상장폐지로 보고 마지막 종가에 청산 */
 export const DELIST_AFTER_DAYS = 10;
+
+/** 그 시장만 쉬어 못 한 리밸런싱 주문을 이어서 내 보는 거래일 수 */
+export const CARRY_DAYS = 5;
 
 export function rebalanceDays(dates: string[], rule: Rebalance): Set<number> {
   const out = new Set<number>();
@@ -117,6 +120,7 @@ export function runBacktest(opt: RunOptions): BacktestResult {
   let pending: Weights | null = null;
   let pendingExact = false;
   let pendingNotes: Record<string, string> = {};
+  let carryLeft = 0;
   /** 정확히 따르는 신호(ctx.exact)일 때 신호 낸 날 종가 기준 비중: 사려던 종목은 사기만, 팔려던 종목은 팔기만 하게 */
   let pendingFrom: Record<string, number> = {};
   const memo: Record<string, any> = {};
@@ -265,6 +269,7 @@ export function runBacktest(opt: RunOptions): BacktestResult {
           stampLast(t);
         }
       }
+      const short: string[] = [];
       // 매수 (현금 부족 시 가능한 만큼)
       for (const [t, tgt] of Object.entries(target)) {
         const q = pos[t] ?? 0;
@@ -272,6 +277,7 @@ export function runBacktest(opt: RunOptions): BacktestResult {
           const px = fillAt(t, "buy") * (1 + costs.slippage);
           const rate = buyFeeRate(costs, t);
           const n = Math.min(tgt - q, Math.floor(cash / (px * (1 + rate))));
+          if ((tgt - q - n) * px > eqOpen * st.rebalanceBand) short.push(t);
           if (n <= 0) continue;
           const fee = n * px * rate;
           cash -= n * px + fee;
@@ -282,9 +288,22 @@ export function runBacktest(opt: RunOptions): BacktestResult {
           stampLast(t);
         }
       }
-      pending = null;
+      // 한·미 휴장일이 달라 오늘 못 한 종목(과 그 매도 대금을 기다리는 매수)은 다음 거래일에 이어서, 나머지는 그대로 둠
+      let next: Weights | null = null;
+      if (pending && !pendingExact && carryLeft > 0) {
+        const w = pending;
+        const waiting = [...new Set([...Object.keys(w).filter((t) => w[t] > 0), ...Object.keys(pos).filter((t) => !(t in w))])]
+          .filter((t) => !tradable(t) && Number.isFinite(P.closeFilled[col(t)][i]) && lastIdx.get(t)! > i);
+        if (waiting.length) {
+          next = {};
+          for (const t of Object.keys(pos)) if (!waiting.includes(t)) next[t] = HOLD;
+          for (const t of [...waiting, ...short]) if (w[t] > 0) next[t] = w[t];
+          carryLeft--;
+        }
+      }
+      pending = next;
       pendingExact = false;
-      pendingNotes = {};
+      if (!next) pendingNotes = {};
       pendingFrom = {};
       forced = new Map();
     }
@@ -390,6 +409,7 @@ export function runBacktest(opt: RunOptions): BacktestResult {
       if (w) {
         const clean = cleanWeights(w);
         pending = clean;
+        carryLeft = CARRY_DAYS;
         pendingExact = ctx.exact;
         pendingNotes = { ...ctx.notes };
         pendingFrom = ctx.exact && eq > 0

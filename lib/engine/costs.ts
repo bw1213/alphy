@@ -36,8 +36,8 @@ export function buyFeeRate(c: CostSettings, ticker: string): number {
   return c.us.commission + c.us.fx;
 }
 
-/** 매도 때 비용률. 한국은 수수료 + 거래세, 미국은 수수료 + 환전 비용 (거래세 없음) */
+/** 매도 때 비용률. 한국은 수수료 + 거래세(ETF·ETN 은 없음), 미국은 수수료 + 환전 비용 (거래세 없음) */
 export function sellFeeRate(c: CostSettings, ticker: string, year: number): number {
-  if (!c.us || !isUsTicker(ticker)) return c.commission + sellTax(c, year);
+  if (!c.us || !isUsTicker(ticker)) return c.commission + (c.taxFree?.includes(ticker) ? 0 : sellTax(c, year));
   return c.us.commission + c.us.fx;
 }
