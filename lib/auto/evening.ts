@@ -224,7 +224,8 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
     }
     r.fx = d.fx?.at(-1)?.close;
   } else if (dataDate < r.runDate) {
-    return { ...r, status: "holiday", warnings: [`오늘(${r.runDate}) 시세가 없어 휴장일로 보고 건너뜁니다. 마지막 시세 ${dataDate}.`] };
+    if (r.trigger !== "manual") return { ...r, status: "holiday", warnings: [`오늘(${r.runDate}) 시세가 없어 휴장일로 보고 건너뜁니다. 마지막 시세 ${dataDate}.`] };
+    r.warnings.push(`오늘(${r.runDate}) 시세가 없어 마지막 시세(${dataDate})로 계산했습니다.`);
   }
   const close = (t: string) => { const b = d.data[t]; return b?.length ? b[b.length - 1].close : NaN; };
   let real: Map<string, number> | null = null;

@@ -191,6 +191,10 @@ describe("저녁 계산", () => {
     const r = await runEvening(plan(today), "schedule", { load: loader(data), now: at(today, "18:00"), env, user: "owner" });
     expect(r.status).toBe("holiday");
     expect(formatReport(r)).toContain("휴장");
+    const hand = await runEvening(plan(today), "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner", holdings: cashOnly(1_000_000) });
+    expect(hand.status).toBe("ok");
+    expect(hand.dataDate).toBe("2026-11-13");
+    expect(hand.warnings.join(" ")).toContain("마지막 시세(2026-11-13)로 계산");
   });
 
   it("오류는 기록으로 남김, 같은 날 같은 종류 기록은 바꿈", async () => {
