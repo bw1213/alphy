@@ -2,14 +2,14 @@ import { loadData, type DataRequest, type DataResponse } from "../data/server";
 import { staleWarnings } from "../data/stale";
 import { runBacktest } from "../engine/engine";
 import { dividendTaxFn, KR_DIVIDEND_TAX } from "../engine/dividends";
-import type { Rebalance } from "../engine/types";
+import type { DividendData, Rebalance } from "../engine/types";
 import type { Holding } from "../kis/trading";
 import { generate, normalizeSpec } from "../strategies/builder";
 import { cycle, cycleParams, cycleStatus, cycleWarmup, normalizeCycleSpec } from "../strategies/cycle";
 import { builtinOfCode, compileStrategy, STRATEGIES, type Params } from "../strategies";
 import { splitNotes } from "./notes";
 import { loadSettings } from "../settings/store";
-import { intradayOn, planKind, type AutoPlan } from "./store";
+import { intradayOn, parkOn, planKind, type AutoPlan } from "./store";
 import { runStrategyCode } from "../sandbox";
 import { kst, minusDays } from "./time";
 import { isMixed, marketOf, planMarket, planMarkets, type Market } from "./session";
@@ -69,6 +69,8 @@ export interface EveningReport {
   error?: string;
   /** 휴장이 아니라 지난 계산 뒤로 새 시세가 없어 건너뜀 */
   noData?: boolean;
+  /** 남는 현금을 넣는 금리 ETF */
+  park?: string;
   /** 리밸런싱 날 목표 수량을 계산한 실제 계좌의 전략 몫 */
   base?: number;
   /** 전략이 계산한 종목별 수치 (모멘텀 등, %) */
@@ -107,7 +109,7 @@ export function preparePlan(plan: AutoPlan): Prepared {
 
 export interface EveningDeps {
   load?: (q: DataRequest) => Promise<DataResponse>;
-  holdings?: () => Promise<{ env: "real" | "mock" | "manual"; holdings: Holding[]; total?: number; cash?: number; stock?: number; note?: string }>;
+  holdings?: () => Promise<{ env: "real" | "mock" | "manual"; holdings: Holding[]; total?: number; cash?: number; stock?: number; note?: string; usdCash?: number }>;
   accountBase?: number;
   /** 운용을 시작한 날 계좌 평가액: 전략 계산의 시작 금액 */
   startTotal?: number;
@@ -141,6 +143,27 @@ export function padTrailing(data: Bars, maxDays = 7): Bars {
     out[t] = [...bars, ...dates.filter((d) => d > last.date).map((date) => ({ ...last, date, open: c, high: c, low: c, close: c, volume: 0 }))];
   }
   return out;
+}
+
+/** 전략 종목 중 거의 안 출렁이는 종목(최근 60일 분배금 포함 변동성 연 3% 미만, rotation_plus park 와 같은 기준) */
+export function parkTicker(tickers: string[], data: Bars, divs?: DividendData): string | null {
+  let best: string | null = null, bestV = Infinity;
+  for (const t of tickers) {
+    const b = data[t];
+    if (!b || b.length < 61 || !(b[b.length - 1].close > 0)) continue;
+    const add = new Map<number, number>();
+    for (const x of divs?.[t] ?? []) {
+      const i = b.findIndex((y) => y.date >= x.date);
+      if (i > 0) add.set(i, (add.get(i) ?? 0) + x.amount);
+    }
+    const r: number[] = [];
+    for (let i = b.length - 60; i < b.length; i++) if (b[i - 1].close > 0) r.push((b[i].close + (add.get(i) ?? 0)) / b[i - 1].close - 1);
+    if (r.length < 20) continue;
+    const m = r.reduce((a, x) => a + x, 0) / r.length;
+    const v = Math.sqrt(r.reduce((a, x) => a + (x - m) ** 2, 0) / (r.length - 1)) * Math.sqrt(252);
+    if (v > 0 && v < 0.03 && v < bestV) { best = t; bestV = v; }
+  }
+  return best;
 }
 
 /** 백테스트와 같은 리밸런싱 무시 폭: 목표와의 차이가 평가액의 이 비율보다 작으면 사고팔지 않음 (전부 팔기·새로 사기는 예외) */
@@ -205,6 +228,7 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   }
   const close = (t: string) => { const b = d.data[t]; return b?.length ? b[b.length - 1].close : NaN; };
   let real: Map<string, number> | null = null;
+  let usdCash = 0;
   const acctPx = new Map<string, { price: number; name: string }>();
   if (deps.holdings) {
     try {
@@ -217,6 +241,7 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
         const stock = h.holdings.reduce((a, x) => a + x.qty * (close(x.code) > 0 ? close(x.code) : x.price > 0 ? x.price : x.avgPrice), 0);
         h.total = h.cash + stock; h.stock = stock;
       }
+      if (h.usdCash != null) usdCash = h.usdCash;
       if (h.total != null) {
         r.accountTotal = Math.round(h.total); r.accountCash = Math.round(h.cash ?? 0); r.accountStock = Math.round(h.stock ?? 0);
         if (deps.accountBase != null) r.accountPnl = Math.round(h.total - deps.accountBase);
@@ -269,25 +294,36 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   const outside = real ? [...real.entries()].filter(([t, q]) => q > 0 && !strategyTickers.has(t)) : [];
   const outsideValue = outside.reduce((a, [t, q]) => a + q * (pxOf(t) || 0), 0);
 
+  const share = (total: number, warn: boolean) => {
+    if (man) return Math.max(0, total - (man.others === "keep" ? outsideValue : 0));
+    const avail = total - outsideValue;
+    let b = Math.max(0, deps.extra != null ? Math.min(total - deps.extra, avail) : avail);
+    if (deps.cap && deps.cap > 0) {
+      const lim = deps.cap + Math.max(0, r.accountPnl ?? 0);
+      if (b > lim) { b = lim; if (warn) r.warnings.push(`계좌 평가액이 실전 운용 금액 상한(${won(deps.cap)})과 그동안의 수익을 넘어 그만큼만 운용합니다.`); }
+    }
+    return b;
+  };
   let base: number | null = null;
   if (due && real && r.accountTotal != null) {
-    if (man) base = Math.max(0, r.accountTotal - (man.others === "keep" ? outsideValue : 0));
-    else {
-      const avail = r.accountTotal - outsideValue;
-      base = Math.max(0, deps.extra != null ? Math.min(r.accountTotal - deps.extra, avail) : avail);
-      if (deps.cap && deps.cap > 0) {
-        const lim = deps.cap + Math.max(0, r.accountPnl ?? 0);
-        if (base > lim) { base = lim; r.warnings.push(`계좌 평가액이 실전 운용 금액 상한(${won(deps.cap)})과 그동안의 수익을 넘어 그만큼만 운용합니다.`); }
-      }
-    }
+    base = share(r.accountTotal, true);
     r.base = Math.round(base);
   } else if (due) r.warnings.push("계좌 평가액을 읽지 못해 오늘은 리밸런싱 주문을 내지 않았습니다.");
+
+  // 리밸런싱 날 남는 비중과 그 사이에 생긴 현금(입금·분배금·1주 단위로 남은 돈)을 금리 ETF에
+  const park = sig && parkOn(plan) && planKind(plan) !== "cycle" && st.rebalance !== "D" && plan.tickers.length
+    ? parkTicker(plan.tickers, d.data, d.dividends) : null;
+  if (park) r.park = park;
 
   if (base != null && sig) {
     const weights = new Map<string, number>(sig.picks.map((x) => [x.ticker, x.weight] as [string, number]));
     for (const t of btQty.keys()) if (!weights.has(t)) weights.set(t, 0);
     for (const [t, q] of real!) if (q > 0 && strategyTickers.has(t) && !weights.has(t)) weights.set(t, 0);
-    const notes = sig.notes ?? {};
+    const notes = { ...(sig.notes ?? {}) };
+    if (park) {
+      const rest = 1 - [...weights.values()].reduce((a, w) => a + Math.max(0, w), 0);
+      if (rest > 0.005) { weights.set(park, (weights.get(park) ?? 0) + rest); notes[park] = `남는 현금 ${(rest * 100).toFixed(0)}%`; }
+    }
     r.targets = [];
     for (const [t, w] of weights) {
       const px = close(t);
@@ -305,13 +341,25 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
     for (const u of deps.unfinished) {
       const o = r.orders.find((x) => x.ticker === u.ticker && x.side === u.side);
       if (o) { o.retry = u.retry + 1; o.note = `${o.note ? `${o.note} · ` : ""}지난번에 못 한 주문 다시 (${u.retry + 1}번째)`; continue; }
-      if (due) continue;
+      if (due || (park && u.ticker === park && u.side === "buy")) continue;
       const px = close(u.ticker);
       const qty = u.side === "sell" ? Math.min(u.qty, cur(u.ticker)) : u.qty;
       if (!(px > 0) || !(qty > 0)) continue;
       const c = cur(u.ticker);
       r.orders.push({ ticker: u.ticker, name: name(u.ticker), side: u.side, qty, price: px, amount: qty * px, curQty: c, targetQty: u.side === "buy" ? c + qty : c - qty,
         retry: u.retry + 1, note: `지난번에 못 한 주문 다시 (${u.retry + 1}번째)` });
+    }
+  }
+  if (park && !due && real && r.accountTotal != null && r.accountCash != null) {
+    const px = close(park);
+    const held = [...strategyTickers].reduce((a, t) => a + cur(t) * (pxOf(t) || 0), 0);
+    const pending = r.orders.filter((o) => o.side === "buy").reduce((a, o) => a + o.amount, 0);
+    const cash = marketOf(park) === "US" ? usdCash : r.accountCash - usdCash;
+    const spare = Math.min(cash, share(r.accountTotal, false) - held) - pending;
+    const qty = px > 0 ? Math.floor((spare * 0.995) / px) : 0;
+    if (qty > 0) {
+      const c = cur(park);
+      r.orders.push({ ticker: park, name: name(park), side: "buy", qty, price: px, amount: qty * px, curQty: c, targetQty: c + qty, note: `남는 현금 약 ${won(spare)}을 금리 ETF에` });
     }
   }
   if (man && base != null) {

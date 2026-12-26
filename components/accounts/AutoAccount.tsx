@@ -22,7 +22,7 @@ import { marketOf, planMarkets } from "@/lib/auto/session";
 
 interface PlanView {
   label: string; kind: "builtin" | "cycle" | "builder" | "custom"; strategyName: string | null; builtin: string | null;
-  tickers: string[]; startDate: string; enabled: boolean; intraday?: boolean; flows?: boolean; updatedAt: string;
+  tickers: string[]; startDate: string; enabled: boolean; intraday?: boolean; flows?: boolean; park?: boolean; updatedAt: string;
 }
 interface AutoState {
   acct?: string; acctName?: string; broker?: string;
@@ -200,7 +200,7 @@ export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: 
   const [st, setSt] = useState<AutoState | null>(null);
   const [tg, setTg] = useState<TgState | null>(null);
   const [lib, setLib] = useState<SavedStrategy[]>([]);
-  const [form, setForm] = useState({ strategy: "", tickers: "", startDate: "", enabled: true, intraday: true, flows: true });
+  const [form, setForm] = useState({ strategy: "", tickers: "", startDate: "", enabled: true, intraday: true, flows: true, park: true });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -220,7 +220,7 @@ export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: 
     if (a) {
       setSt(a); setTime(a.eveningTime); setMt(a.times);
       const p: PlanView | null = a.plan;
-      if (p) setForm({ strategy: p.builtin ? `builtin:${p.builtin}` : `saved:${p.strategyName}`, tickers: p.tickers.join(", "), startDate: p.startDate, enabled: p.enabled, intraday: p.intraday !== false, flows: p.flows !== false });
+      if (p) setForm({ strategy: p.builtin ? `builtin:${p.builtin}` : `saved:${p.strategyName}`, tickers: p.tickers.join(", "), startDate: p.startDate, enabled: p.enabled, intraday: p.intraday !== false, flows: p.flows !== false, park: p.park !== false });
       else setForm((f) => ({ ...f, startDate: f.startDate || a.today }));
     }
     if (t) setTg(t);
@@ -284,6 +284,10 @@ export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: 
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 4 }}>
               <input type="checkbox" style={{ width: "auto", flex: "none" }} checked={form.flows} onChange={(e) => setForm({ ...form, flows: e.target.checked })} /> 입출금을 전략에 반영
               <Info>운용 시작일 뒤 이 계좌에 기록된 입금·출금(누적 수익률 카드의 입출금)을 전략에 쓰는 금액에 넣습니다. 입금하면 다음 리밸런싱 날 전략 비중대로 사고, 출금하면 그만큼 팝니다. 끄면 입출금은 전략 밖 돈으로 봅니다.</Info>
+            </label>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 4 }}>
+              <input type="checkbox" style={{ width: "auto", flex: "none" }} checked={form.park} onChange={(e) => setForm({ ...form, park: e.target.checked })} /> 남는 현금은 금리 ETF에
+              <Info>전략 종목에 금리 ETF가 있으면 리밸런싱 날 남는 비중과 그 사이 생긴 현금(입금·분배금 등)을 그 ETF로 삽니다.</Info>
             </label>
               </StrategyFields>
             <div className="btns" style={{ marginTop: 12 }}>
