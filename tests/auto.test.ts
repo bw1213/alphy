@@ -368,6 +368,62 @@ describe("저녁 계산: 계좌 입출금 반영", () => {
   });
 });
 
+describe("저녁 계산: 남는 현금은 금리 ETF에", () => {
+  const today = "2026-11-18";
+  const half: SavedStrategy = { name: "반만", code: "return { '069500': 0.5 };", params: "{}", rebalance: "M", stopLoss: "", takeProfit: "", warmup: 1 };
+  const plan = (start: string, x: Partial<AutoPlan> = {}): AutoPlan => ({ strategy: half, label: "반만", tickers: ["069500", "423160"], startDate: start, enabled: true, updatedAt: "", intraday: false, ...x });
+  const data = { "069500": bars(today, 300, (i) => 40_000 * (1 + 0.03 * Math.sin(i))), "423160": bars(today, 300, (i) => 100_000 + i * 10) };
+  const px = { "069500": data["069500"].at(-1)!.close, "423160": data["423160"].at(-1)!.close };
+  const acct = (q: number, k: number, cash: number, usdCash?: number) => async () => {
+    const stock = q * px["069500"] + k * px["423160"];
+    return { env: "mock" as const, total: stock + cash, cash, stock, ...(usdCash != null ? { usdCash } : {}),
+      holdings: [["069500", q], ["423160", k]].filter(([, n]) => (n as number) > 0).map(([code, n]) => ({ code: code as string, name: code as string, qty: n as number, avgPrice: 1, price: px[code as "069500"], value: 0, pnl: 0, pnlRate: 0 })) };
+  };
+  const run = (p: AutoPlan, deps: object) => runEvening(p, "manual", { load: loader(data), now: at(today, "18:00"), env, user: "owner", ...deps });
+
+  it("리밸런싱 사이 날: 생긴 현금으로 금리 ETF를 삼", async () => {
+    const r = await run(plan("2026-11-12"), { holdings: acct(10, 2, 600_000) });
+    expect(r.park).toBe("423160");
+    expect(r.orders).toEqual([expect.objectContaining({ ticker: "423160", side: "buy", qty: Math.floor((600_000 * 0.995) / px["423160"]) })]);
+    const off = await run(plan("2026-11-12", { park: false }), { holdings: acct(10, 2, 600_000) });
+    expect(off.orders).toHaveLength(0);
+    const few = await run(plan("2026-11-12"), { holdings: acct(10, 2, 50_000) });
+    expect(few.orders).toHaveLength(0);
+  });
+
+  it("전략 밖 돈·못 한 매수·달러 예수금은 쓰지 않음", async () => {
+    const outside = await run(plan("2026-11-12"), { holdings: acct(10, 2, 600_000), extra: 400_000 });
+    expect(outside.orders[0].qty).toBe(Math.floor((200_000 * 0.995) / px["423160"]));
+    const pending = await run(plan("2026-11-12"), { holdings: acct(10, 2, 600_000), unfinished: [{ ticker: "069500", side: "buy", qty: 5, retry: 0 }] });
+    expect(pending.orders.find((o) => o.ticker === "423160")!.qty).toBe(Math.floor(((600_000 - 5 * px["069500"]) * 0.995) / px["423160"]));
+    const usd = await run(plan("2026-11-12"), { holdings: acct(10, 2, 600_000, 450_000) });
+    expect(usd.orders[0].qty).toBe(Math.floor((150_000 * 0.995) / px["423160"]));
+  });
+
+  it("리밸런싱 날: 전략이 남긴 비중도 금리 ETF에", async () => {
+    const r = await run(plan(today), { holdings: acct(0, 0, 10_000_000) });
+    const buy = (t: string) => r.orders.find((o) => o.ticker === t)!;
+    expect(buy("069500").qty).toBe(Math.floor(5_000_000 / px["069500"]));
+    expect(buy("423160").qty).toBe(Math.floor(5_000_000 / px["423160"]));
+    expect(buy("423160").note).toBe("남는 현금 50%");
+    const off = await run(plan(today, { park: false }), { holdings: acct(0, 0, 10_000_000) });
+    expect(off.orders.map((o) => o.ticker)).toEqual(["069500"]);
+  });
+
+  it("출렁이는 종목만 있거나 매일 전략이면 하지 않음", async () => {
+    const r = await run(plan("2026-11-12", { tickers: ["069500"] }), { holdings: acct(10, 0, 600_000) });
+    expect(r.park).toBeUndefined();
+    expect(r.orders).toHaveLength(0);
+    const daily = await run(plan("2026-11-12", { strategy: { ...half, rebalance: "D" } }), { holdings: acct(0, 0, 10_000_000) });
+    expect(daily.orders.map((o) => o.ticker)).toEqual(["069500"]);
+  });
+
+  it("운용 저장: 기본 켜짐, 끌 수 있음", () => {
+    expect(cleanPlan({ strategy: "saved:반만" }, "owner", today, [half]).park).toBe(true);
+    expect(cleanPlan({ strategy: "saved:반만", park: false }, "owner", today, [half]).park).toBe(false);
+  });
+});
+
 describe("저녁 계산: 전략 수치·반복 안내", () => {
   const today = "2026-11-18";
   const rot = STRATEGIES_FOR_TEST();

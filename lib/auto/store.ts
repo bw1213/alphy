@@ -17,6 +17,8 @@ export interface AutoPlan {
   intraday?: boolean;
   /** false 면 계좌 입출금을 전략 계산에 넣지 않음 */
   flows?: boolean;
+  /** false 면 리밸런싱 사이에 생긴 현금을 금리 ETF에 넣지 않음 */
+  park?: boolean;
   realConfirmedAt?: string;
   updatedAt: string;
 }
@@ -32,6 +34,7 @@ export const REAL_NOT_CONFIRMED = "주문 계좌가 실전인데 실전 전환�
 
 export const intradayOn = (p: Pick<AutoPlan, "intraday">) => p.intraday !== false;
 export const flowsOn = (p: Pick<AutoPlan, "flows">) => p.flows !== false;
+export const parkOn = (p: Pick<AutoPlan, "park">) => p.park !== false;
 
 export const MAX_LOG = 60;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -63,7 +66,7 @@ export function cleanPlan(x: any, user: string, today: string, lib: SavedStrateg
   if (!ISO.test(startDate)) startDate = today;
   if (startDate > today) startDate = today;
   const intraday = typeof strategy?.intraday === "boolean" ? strategy.intraday : x?.intraday !== false;
-  return { strategy, builtin, label, tickers, startDate, enabled: x?.enabled !== false, intraday, flows: x?.flows !== false, updatedAt: new Date().toISOString() };
+  return { strategy, builtin, label, tickers, startDate, enabled: x?.enabled !== false, intraday, flows: x?.flows !== false, park: x?.park !== false, updatedAt: new Date().toISOString() };
 }
 
 export function strategyTickers(s: SavedStrategy): string[] | null {

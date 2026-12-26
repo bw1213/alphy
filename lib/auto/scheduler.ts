@@ -248,6 +248,7 @@ export async function accountSnapshot(u: User, market: Market | Market[] = "KR",
     env: raw.env, holdings, view,
     ...(exact ? { total: view.total, cash: view.cash, stock: Math.round(stock) } : {}),
     ...(view.note ? { note: view.note } : {}),
+    ...(view.usd ? { usdCash: Math.round(view.usd.cash * view.usd.fx) } : {}),
   };
 }
 
