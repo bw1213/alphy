@@ -236,3 +236,44 @@ describe("전략 계산 수치 (ctx.scores)", () => {
     expect(builtinOfCode(old + "\nctx.notes = {};")).toBeUndefined();
   });
 });
+
+describe("모멘텀 회전(조절) 닮은 달·모멘텀 평균", () => {
+  const long = businessDays("2010-01-01", "2023-12-29");
+  const months = (sign: (m: number) => number): Bar[] => {
+    let px = 100;
+    return long.map((date, i) => {
+      if (i) px *= 1 + sign(Math.floor(i / 21)) + (i % 2 ? 0.002 : -0.002);
+      return { date, open: px, high: px, low: px, close: px, volume: 1e6 };
+    });
+  };
+  const at = (data: Record<string, Bar[]>, p: Record<string, number>) => {
+    const all = { ...defaults("rotation_plus"), ...p };
+    return runBacktest({ data, strategy: (ctx) => def("rotation_plus").targetWeights(ctx, all),
+      settings: { rebalance: 21, stopLoss: null, takeProfit: null, rebalanceBand: 0.02, warmup: def("rotation_plus").warmup(all) },
+      costs: { commission: 0, slippage: 0, sellTax: 0 }, initialCash: 1e8 });
+  };
+  // A 는 6개월마다 한 달 크게 빠지고, B 는 천천히 꾸준히 오름
+  const data = () => ({ A: months((m) => (m % 6 === 5 ? -0.006 : 0.003)), B: months(() => 0.0005) });
+
+  it("닮은 달 다음에 늘 빠졌던 종목을 피해 되풀이되는 하락을 비켜 감", () => {
+    const off = at(data(), { topK: 1 }), on = at(data(), { topK: 1, like: 5, likeW: 0, likeCut: 1 });
+    const from = on.trades[0].date;
+    const growth = (r: ReturnType<typeof at>) => r.equity.at(-1)!.equity / r.equity.find((x) => x.date >= from)!.equity;
+    expect(on.trades.some((t) => t.ticker === "B" && t.side === "BUY")).toBe(true);
+    expect(growth(on)).toBeGreaterThan(growth(off));
+  });
+  it("미래 시세가 달라도 그날까지의 매매는 같음", () => {
+    const d = data(), cut = long[3300];
+    const changed = Object.fromEntries(Object.entries(d).map(([t, b]) => [t, b.map((x) => (x.date > cut ? { ...x, open: 50, high: 50, low: 50, close: 50 } : x))]));
+    const p = { topK: 1, like: 5, likeW: 2, likeCut: 1, smooth: 4 };
+    const until = (x: Record<string, Bar[]>) => at(x, p).trades.filter((t) => t.date <= cut);
+    expect(until(changed)).toEqual(until(d));
+    expect(until(d).length).toBeGreaterThan(0);
+  });
+  it("모멘텀 평균은 하루만 튄 종목에 덜 흔들림", () => {
+    const spike = walk(0.0005, 0.005).map((b, i, a) => (i === a.length - 1 ? { ...b, close: b.close * 1.3 } : b));
+    const pick = (smooth: number) => run("rotation_plus", { S: spike, T: walk(0.0015, 0.005) }, { ...defaults("rotation_plus"), topK: 1, smooth }).signal!.scores!;
+    const gap = (smooth: number) => { const s = pick(smooth); const k = Object.keys(s.S)[0]; return s.S[k] - s.T[k]; };
+    expect(gap(4)).toBeLessThan(gap(0));
+  });
+});
