@@ -203,20 +203,29 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.mid   0보다 크면 미국 중간선거가 있는 해(2002·2006·…·2026)에는 고른 비중을 p.mid% 로 줄이고 남는 몫은 피난처로
 // p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
 // p.seas  0보다 크면 지난 p.seas 해 같은 때(다음 한 달)의 평균 수익률(%)에 p.seasW 를 곱해 순위 점수에 더함
+// p.like  0보다 크면 지난 10년의 달 중 모든 종목의 1·3·12개월 흐름이 지금과 가장 닮은 p.like 개 달을 찾아, 그 다음 한 달 평균 수익률(%)에 p.likeW 를 곱해 순위 점수에 더함
+// p.likeCut 1 = 닮은 달 다음 한 달 평균이 마이너스인 종목은 후보에서 뺌
+// p.smooth 1보다 크면 모멘텀을 오늘 하루가 아니라 1주 간격 p.smooth 개 날짜에서 재서 평균
 // p.riskCap 0보다 크면 안전자산(p.safe1~3 종목코드)이 아닌 종목 합계를 p.riskCap% 까지로 줄이고(IRP 위험자산 70% 한도), 줄인 몫은 안전자산으로
 ctx.state.flatDaily = p.flatDaily > 0 ? p.flatDaily : 0;
 if (p.tr === 1) ctx.tr = true;
 const R = (t, n, skip = 0) => ctx.ret(t, n, skip);
 const RT = p.tr === 2 ? (t, n, skip = 0) => { ctx.tr = true; const v = ctx.ret(t, n, skip); ctx.tr = false; return v; } : R;
-const scoreBy = (f) => (t, lb) => {
-  const a = [f(t, 21), f(t, 63), f(t, 126), f(t, 252)];
+const scoreAt = (f, t, lb, s) => {
+  const a = [f(t, 21 + s, s), f(t, 63 + s, s), f(t, 126 + s, s), f(t, 252 + s, s)];
   if (!a.every(Number.isFinite)) return NaN;
   const m = lb === 1 ? (12 * a[0] + 4 * a[1] + 2 * a[2] + a[3]) / 19
     : lb === 2 ? (a[1] + a[2] + a[3]) / 3
     : lb === 3 ? a[2]
-    : lb === 4 ? f(t, 252, 21)
+    : lb === 4 ? f(t, 252 + s, 21 + s)
     : (a[0] + a[1] + a[2] + a[3]) / 4;
   return Number.isFinite(m) ? m * 100 : NaN;
+};
+const scoreBy = (f) => (t, lb) => {
+  const n = p.smooth > 1 ? p.smooth : 1;
+  let sum = 0;
+  for (let k = 0; k < n; k++) sum += scoreAt(f, t, lb, 5 * k);
+  return sum / n;
 };
 const score = scoreBy(R);
 const absScore = p.tr === 2 ? scoreBy(RT) : score;
@@ -246,8 +255,30 @@ const seasonal = (t) => {
 const baseRank = (t, lb) => p.hi52 === 1 ? ctx.close(t) / ctx.highest(t, 252, "close") * 100
   : p.er > 0 ? score(t, lb) * (effRatio(t, p.er) || 0)
   : score(t, lb);
-const rankScore = p.seas > 0 ? (t, lb) => baseRank(t, lb) + (p.seasW || 0) * seasonal(t) : baseRank;
+let twinDays = null;
+const findTwins = () => {
+  const refs = ctx.tickers.filter((t) => t !== park && ctx.close(t) > 0).map((t) => ({ t, v: ctx.volatility(t, 252) })).filter((x) => x.v > 0);
+  const spans = [21, 63, 252];
+  const flow = (ago) => refs.flatMap(({ t, v }) => spans.map((n) => R(t, n + ago, ago) / (v * Math.sqrt(n))));
+  const now = flow(0);
+  const found = [];
+  for (let ago = 21; ago <= 2520 && ago + 252 <= ctx.dayIndex; ago += 21) {
+    let d = 0, n = 0;
+    flow(ago).forEach((x, k) => { if (Number.isFinite(x) && Number.isFinite(now[k])) { d += (x - now[k]) ** 2; n++; } });
+    if (n * 2 >= now.length && n > 0) found.push({ ago, d: d / n });
+  }
+  return found.length < 36 ? [] : found.sort((a, b) => a.d - b.d).slice(0, p.like).map((x) => x.ago);
+};
+const twinNext = (t) => {
+  twinDays ??= findTwins();
+  const r = twinDays.map((ago) => ctx.close(t, ago - 21) / ctx.close(t, ago) - 1).filter(Number.isFinite);
+  return r.length >= Math.min(3, p.like) ? (r.reduce((a, b) => a + b, 0) / r.length) * 100 : 0;
+};
+const rankScore = p.seas > 0 || p.like > 0
+  ? (t, lb) => baseRank(t, lb) + (p.seas > 0 ? (p.seasW || 0) * seasonal(t) : 0) + (p.like > 0 ? (p.likeW || 0) * twinNext(t) : 0)
+  : baseRank;
 const allowed = (t) => {
+  if (p.like > 0 && p.likeCut === 1 && twinNext(t) < 0) return false;
   if (p.hot > 0) { const m = ctx.sma(t, 200); if (Number.isFinite(m) && ctx.close(t) / m - 1 > p.hot / 100) return false; }
   if (p.turn === 1 && R(t, 252) > 0 && R(t, 21) < 0) return false;
   return true;
@@ -607,6 +638,10 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "mid", label: "미국 중간선거 해에 담을 비중(%, 0 끔)", default: 0, min: 0, max: 100, step: 10 },
       { key: "seas", label: "같은 달 계절성: 지난 몇 해 (0 끔)", default: 0, min: 0, max: 25, step: 1 },
       { key: "seasW", label: "계절성 무게 (평균 한 달 수익률 % × 이 값)", default: 3, min: 0, max: 20, step: 1 },
+      { key: "like", label: "지금과 닮은 과거 달 몇 개를 참고할지 (0 끔)", default: 0, min: 0, max: 36, step: 1 },
+      { key: "likeW", label: "닮은 달 무게 (다음 한 달 평균 수익률 % × 이 값)", default: 1, min: 0, max: 20, step: 1 },
+      { key: "likeCut", label: "닮은 달 다음에 내렸던 종목 빼기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
+      { key: "smooth", label: "모멘텀을 1주 간격 몇 날짜로 평균 낼지 (0·1 끔)", default: 0, min: 0, max: 8, step: 1 },
       { key: "turn", label: "1년 오름·1개월 내림(꺾이는 중) 종목 빼기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
       { key: "riskCap", label: "위험자산 한도(%, 0 끔, IRP는 70): 안전자산 종목 말고는 이만큼까지만", default: 0, min: 0, max: 100, step: 5 },
       { key: "safe1", label: "안전자산 종목코드 1 (0 없음, 예: 423160)", default: 0, min: 0, max: 999999, step: 1 },
@@ -614,7 +649,7 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "safe3", label: "안전자산 종목코드 3 (0 없음)", default: 0, min: 0, max: 999999, step: 1 },
     ],
     rebalance: "M", stopLoss: null, takeProfit: null,
-    warmup: () => 253,
+    warmup: (p) => (p.like > 0 ? 2800 : 253 + 5 * Math.max(0, (p.smooth || 0) - 1)),
     targetWeights: compileStrategy(rotationPlusCode),
     code: rotationPlusCode,
   },
