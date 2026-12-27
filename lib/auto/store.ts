@@ -89,7 +89,7 @@ export function syncPlan(plan: AutoPlan, lib: SavedStrategy[]): AutoPlan {
   const intraday = typeof fresh.intraday === "boolean" ? fresh.intraday : plan.intraday;
   const changed = stratKey(fresh) !== stratKey(plan.strategy) || tickers.join(",") !== plan.tickers.join(",");
   if (!changed && intraday === plan.intraday) return plan;
-  return { ...plan, strategy: fresh, tickers, intraday, ...(changed ? { realConfirmedAt: undefined } : {}) };
+  return { ...plan, strategy: fresh, tickers, intraday };
 }
 
 export function loadPlan(user: string = OWNER_ID, e: Env = process.env, acct: string = KIS_ID): AutoPlan | null {

@@ -30,7 +30,7 @@ describe("내 전략을 매매에 그대로", () => {
     expect(p.tickers).toEqual(["QQQ"]);
     expect(p.intraday).toBe(true);
   });
-  it("백테스트에서 다시 저장하면 자동 매매가 새 내용을 따라가고, 실전 확인은 다시 받음", () => {
+  it("백테스트에서 다시 저장하면 자동 매매가 새 내용을 따라가고, 실전 확인은 그대로", () => {
     upsertStrategy(mix(), env);
     const plan = { ...cleanPlan({ strategy: "saved:내 비중" }, "owner", today, [mix()]), realConfirmedAt: "2026-11-18T00:00:00Z" };
     savePlan(plan, "owner", env);
@@ -39,7 +39,7 @@ describe("내 전략을 매매에 그대로", () => {
     const next = loadPlan("owner", env)!;
     expect(next.tickers).toEqual(["AAPL", "MSFT", "GOOG"]);
     expect(JSON.parse(next.strategy!.params).w_GOOG).toBe(20);
-    expect(next.realConfirmedAt).toBeUndefined();
+    expect(next.realConfirmedAt).toBe("2026-11-18T00:00:00Z");
   });
   it("보관함에서 지운 전략은 복사본 그대로", () => {
     const plan = cleanPlan({ strategy: "saved:내 비중" }, "owner", today, [mix()]);
