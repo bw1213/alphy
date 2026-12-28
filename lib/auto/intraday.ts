@@ -81,6 +81,7 @@ export async function intradayStart(plan: AutoPlan, log: EveningReport[], b: Bro
   try { open = await b.openDay(k.date); } catch { }
   if (open === false) return off("오늘은 휴장일입니다.");
   if (b.env === "real" && !plan.realConfirmedAt) return off(REAL_NOT_CONFIRMED);
+  if (b.manualOnly) return off(`${b.manualOnly} 장중 매도도 하지 않습니다.`);
   const { report, reason } = pickReport(log, plan, k.date, market === "US" || isMixed(plan), market);
   if (!report) return off(reason!);
   if (!reportMarkets(report).includes(market)) return off("계산 결과와 운용 종목의 시장이 달라 오늘은 감시하지 않습니다.");

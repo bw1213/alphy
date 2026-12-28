@@ -61,6 +61,8 @@ export interface Broker {
   cancel(o: { orderNo: string; orgNo: string }): Promise<string>;
   openDay(date: string): Promise<boolean | null>;
   quote?(code: string): Promise<number>;
+  /** 증권사 API 로 주문할 수 없는 계좌면 그 까닭 (주문 대신 직접 매매 안내) */
+  manualOnly?: string;
 }
 
 export interface MorningLimits {
@@ -144,6 +146,12 @@ export async function morningStart(plan: AutoPlan, log: EveningReport[], b: Brok
   d.reportData = report.dataDate;
   const orders = report.orders.filter((o) => reportMarkets(report).length < 2 || marketOf(o.ticker) === market);
   if (!orders.length) return { ...d, phase: "done", reason: "주문 없음", log: [`${hhmm(now, d.market)} 오늘은 주문할 것이 없습니다 (${report.runDate} 계산).`] };
+  if (b.manualOnly) {
+    const list = orders.map((o) => `${o.side === "buy" ? "매수" : "매도"} ${withCode(o.name, o.ticker)} ${o.qty}주`).join(", ");
+    const reason = `${b.manualOnly} 직접 매매하세요: ${list}`;
+    const items = orders.map((o): MorningItem => ({ ticker: o.ticker, name: o.name, side: o.side, planned: o.qty, qty: o.qty, status: "skipped", filledQty: 0, avgPrice: 0, price: o.price, note: o.note, error: "직접 매매" }));
+    return { ...d, phase: "skipped", reason, items, log: [`${hhmm(now, d.market)} ${reason}`] };
+  }
 
   const bal = await b.balance();
   const held = new Map(bal.holdings.map((h) => [h.code, h.qty]));
