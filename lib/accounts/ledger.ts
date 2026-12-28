@@ -314,7 +314,7 @@ export function buildLedger(all: LedgerEntry[], upTo: string, px: PriceSet, now 
         const fee = (x.fee ?? 0) * k;
         if (x.kind === "buy" || x.kind === "in") {
           p.q += aq;
-          p.cost += aq * per + fee;
+          p.cost += aq * per;
           p.last = per;
           if (x.kind === "buy") { cash -= aq * per + fee; sums.tradeFee += fee; }
           else { sums.transferIn += aq * per; flow(x, aq * per, "과거 기록: 입고"); }
