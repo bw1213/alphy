@@ -13,6 +13,7 @@ import { intradayOn, parkOn, planKind, type AutoPlan } from "./store";
 import { runStrategyCode } from "../sandbox";
 import { kst, minusDays } from "./time";
 import { isMixed, marketOf, planMarket, planMarkets, type Market } from "./session";
+import { closedAround, nextTradingDay } from "./calendar";
 import { backfillRequest } from "../data/backfillPick";
 import { withCode } from "../strategies/universe";
 
@@ -71,6 +72,8 @@ export interface EveningReport {
   noData?: boolean;
   /** 남는 현금을 넣는 금리 ETF */
   park?: string;
+  /** 다음 한국 거래일이 내일이 아니면 그 날짜 */
+  orderDay?: string;
   /** 리밸런싱 날 목표 수량을 계산한 실제 계좌의 전략 몫 */
   base?: number;
   /** 전략이 계산한 종목별 수치 (모멘텀 등, %) */
@@ -124,6 +127,10 @@ export interface EveningDeps {
   cap?: number;
   /** 계좌에서 전략 몫이 아닌 돈 (입출금 반영을 끈 계좌의 운용 시작 뒤 입출금) */
   extra?: number;
+  /** 이 운용이 예전에 담았던 종목: 전략 목록에서 빠졌어도 리밸런싱 날 팖 */
+  former?: string[];
+  /** 미리 보기: 오늘을 리밸런싱 날로 봄 */
+  forceDue?: boolean;
 }
 
 export interface Unfinished { ticker: string; side: "buy" | "sell"; qty: number; retry: number }
@@ -258,7 +265,7 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
     dividends: d.dividends,
     settings: { rebalance: st.rebalance, stopLoss: st.stopLoss, takeProfit: st.takeProfit, rebalanceBand: BAND, warmup: st.warmup, intraday: intradayOn(plan),
       // 운용 시작일에 바로 전략 비중대로 (월 전략이 다음 달까지 현금으로 기다리지 않게)
-      rebalanceAtStart: true },
+      rebalanceAtStart: true, closedDays: closedAround(planMarkets(plan), r.dataDate ?? dataDate, deps.env) },
     costs: { commission: def.commission / 100, slippage: def.slippage / 100, sellTax: def.sellTax == null ? null : def.sellTax / 100, ...(d.taxFree ? { taxFree: d.taxFree } : {}), ...(d.fx ? { us: { commission: def.usCommission / 100, fx: def.usFx / 100 } } : {}) },
   };
   const res = st.code != null
@@ -287,11 +294,12 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   }
   if (!sig) r.warnings.push(`준비 기간(${st.warmup}영업일)이 아직 안 끝나 오늘은 신호가 없습니다.`);
   // 주·월·분기 전략은 주기상 매매할 날에만 실제 계좌 평가액 × 비중으로 맞추고, 그 사이엔 사고팔지 않음
-  const due = !!sig && !sig.kept && sig.due !== false;
+  const due = !!sig && !sig.kept && (sig.due !== false || !!deps.forceDue);
   const man = deps.manual && real ? deps.manual : null;
   const cur = (t: string) => real?.get(t) ?? 0;
   const pxOf = (t: string) => { const c = close(t); return c > 0 ? c : acctPx.get(t)?.price ?? NaN; };
-  const strategyTickers = new Set([...(plan.tickers.length ? plan.tickers : []), ...(sig?.picks ?? []).map((x) => x.ticker), ...btQty.keys()]);
+  const strategyTickers = new Set([...(plan.tickers.length ? plan.tickers : []), ...(sig?.picks ?? []).map((x) => x.ticker), ...btQty.keys(),
+    ...(man ? [] : (deps.former ?? []).filter((t) => planMarkets(plan).includes(marketOf(t))))]);
   const outside = real ? [...real.entries()].filter(([t, q]) => q > 0 && !strategyTickers.has(t)) : [];
   const outsideValue = outside.reduce((a, [t, q]) => a + q * (pxOf(t) || 0), 0);
 
@@ -309,7 +317,11 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   if (due && real && r.accountTotal != null) {
     base = share(r.accountTotal, true);
     r.base = Math.round(base);
-  } else if (due) r.warnings.push("계좌 평가액을 읽지 못해 오늘은 리밸런싱 주문을 내지 않았습니다.");
+  } else if (due) {
+    const why = "계좌 평가액을 읽지 못해 오늘은 리밸런싱 주문을 내지 않았습니다.";
+    if (r.trigger === "schedule" && deps.holdings) throw new Error([why, ...r.warnings.filter((w) => w.startsWith("계좌 "))].join(" "));
+    r.warnings.push(why);
+  }
 
   // 리밸런싱 날 남는 비중과 그 사이에 생긴 현금(입금·분배금·1주 단위로 남은 돈)을 금리 ETF에
   const park = sig && parkOn(plan) && planKind(plan) !== "cycle" && st.rebalance !== "D" && plan.tickers.length
@@ -327,7 +339,7 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
     }
     r.targets = [];
     for (const [t, w] of weights) {
-      const px = close(t);
+      const px = pxOf(t);
       if (!(px > 0)) { r.warnings.push(`${name(t)}(${t}) 가격을 몰라 주문 목록에서 뺐습니다.`); continue; }
       const c = cur(t);
       const tq = Math.max(0, Math.floor((base * w) / px));
@@ -335,7 +347,7 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
       const diff = tq - c;
       if (!diff || (tq > 0 && c > 0 && Math.abs(diff) * px < base * BAND)) continue;
       r.orders.push({ ticker: t, name: name(t), side: diff > 0 ? "buy" : "sell", qty: Math.abs(diff), price: px, amount: Math.abs(diff) * px, curQty: c, targetQty: tq,
-        note: notes[t] ?? (diff > 0 ? "목표 보유보다 적어 매수" : "목표 보유보다 많아 매도") });
+        note: notes[t] ?? (deps.former?.includes(t) && !plan.tickers.includes(t) ? "전략 종목에서 빠져 매도" : diff > 0 ? "목표 보유보다 적어 매수" : "목표 보유보다 많아 매도") });
     }
   }
   if (!man && deps.unfinished?.length) {
@@ -383,6 +395,10 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
     }
   }
   r.kept = !r.orders.length;
+  if (market === "KR" && !mixed) {
+    const next = nextTradingDay("KR", r.runDate, deps.env);
+    if (next !== minusDays(r.runDate, -1)) r.orderDay = next;
+  }
   r.orders.sort((a, b) => (a.side === b.side ? b.amount - a.amount : a.side === "sell" ? -1 : 1));
 
   r.intraday = intradayOn(plan);
@@ -447,7 +463,7 @@ export function formatReport(r: EveningReport): string {
       if (os.length) { lines.push(`${title}${manual ? " (직접)" : ""} ${os.length}건`); for (const o of os) lines.push(orderLine(o)); }
     }
   } else {
-    lines.push(`${r.market === "US" ? "오늘 밤 미국 장 주문" : "내일 아침 주문"}${manual ? " (직접)" : ""} ${r.orders.length}건`);
+    lines.push(`${r.market === "US" ? "오늘 밤 미국 장 주문" : r.orderDay ? `${shortDate(r.orderDay)} 아침 주문` : "내일 아침 주문"}${manual ? " (직접)" : ""} ${r.orders.length}건`);
     for (const o of r.orders) lines.push(orderLine(o));
   }
   if (manual && r.orders.length) {

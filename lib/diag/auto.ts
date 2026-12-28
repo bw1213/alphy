@@ -9,7 +9,10 @@ import { loadLog, loadPlan, planKind } from "../auto/store";
 import { loadPerf, perfFor, summarize } from "../auto/perf";
 import { loadDays } from "../auto/morning";
 import { loadIntradayDays } from "../auto/intraday";
-import { loadState } from "../auto/scheduler";
+import { eveningFor, loadState } from "../auto/scheduler";
+import { BUY_GAP } from "../auto/morning";
+import { brokerFor } from "../auto/broker";
+import { marketOf } from "../auto/session";
 import { planMarket } from "../auto/session";
 import { credentialsFor, tradeEnv } from "../kis/config";
 import { kisAccounts, kisAccountIds, kisEnvFor } from "../kis/userkeys";
@@ -19,6 +22,20 @@ import { getClient, type KisClient } from "../kis/client";
 import { isTossId } from "../settings/userdir";
 
 /** acct: 자동 매매 계좌 id */
+
+/** 오늘을 리밸런싱 날로 보고 계산한 주문과 미국 종목별 지금 살 수 있는 수량 (주문·기록·알림 없음) */
+export async function autoPreview(acct: string = KIS_ID) {
+  const u = getUser(OWNER_ID);
+  const plan = u && kisAccountIds(u.id).includes(acct) ? loadPlan(u.id, process.env, acct) : null;
+  if (!u || !plan) return { error: "운용 중인 계좌가 아닙니다" };
+  const r = await eveningFor(u, "manual", { acct, preview: true, notify: false });
+  const usBuyable: Record<string, number | string> = {};
+  for (const t of plan.tickers.filter((x) => marketOf(x) === "US")) {
+    try { usBuyable[t] = Math.round(await brokerFor(u, process.env, "US", acct).buyable(t, 1 / (1 + BUY_GAP))); }
+    catch (e) { usBuyable[t] = (e as Error).message; }
+  }
+  return { acct, realConfirmed: !!plan.realConfirmedAt, report: r, usBuyable };
+}
 
 export async function autoReport(acct: string = KIS_ID, withRaw = false) {
   const u = getUser(OWNER_ID);

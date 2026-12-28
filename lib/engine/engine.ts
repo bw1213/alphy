@@ -65,10 +65,10 @@ export function rebalanceDays(dates: string[], rule: Rebalance): Set<number> {
   return out;
 }
 
-/** 다음 평일 (주말만 건너뜀. 휴일은 모름) */
-const nextWeekday = (d: string) => {
+/** 다음 평일 (주말과 closed 에 있는 휴장일을 건너뜀) */
+const nextWeekday = (d: string, closed: string[] = []) => {
   const t = new Date(d + "T00:00:00Z");
-  do t.setUTCDate(t.getUTCDate() + 1); while (t.getUTCDay() === 0 || t.getUTCDay() === 6);
+  do t.setUTCDate(t.getUTCDate() + 1); while (t.getUTCDay() === 0 || t.getUTCDay() === 6 || closed.includes(t.toISOString().slice(0, 10)));
   return t.toISOString().slice(0, 10);
 };
 const periodKey = (d: string, rule: "W" | "M" | "Q") => {
@@ -85,11 +85,11 @@ const periodKey = (d: string, rule: "W" | "M" | "Q") => {
  * 그래서 다음 평일이 새 기간이면 매매할 날로 보고, 휴일 때문에 그날을 놓쳤으면(어제가 매매할 날이 아니었는데
  * 오늘이 새 기간의 첫 거래일) 오늘 늦게라도 맞춘다.
  */
-export function dueOnLastDay(dates: string[], rule: Rebalance): boolean {
+export function dueOnLastDay(dates: string[], rule: Rebalance, closed?: string[]): boolean {
   const k = dates.length - 1;
   if (k < 0 || rule === "D") return true;
   if (typeof rule === "number") return k % Math.max(1, rule) === 0;
-  const endsPeriod = (d: string) => periodKey(nextWeekday(d), rule) !== periodKey(d, rule);
+  const endsPeriod = (d: string) => periodKey(nextWeekday(d, closed), rule) !== periodKey(d, rule);
   if (endsPeriod(dates[k])) return true;
   return k > 0 && periodKey(dates[k], rule) !== periodKey(dates[k - 1], rule) && !endsPeriod(dates[k - 1]);
 }
@@ -385,7 +385,7 @@ export function runBacktest(opt: RunOptions): BacktestResult {
         const scores = Object.keys(lastCtx.scores ?? {}).length ? lastCtx.scores : undefined;
         const nextStops = intraday ? Object.fromEntries(Object.entries(lastCtx.stops).filter(([, v]) => v?.length)) : {};
         signal = {
-          date: d, kept: !w, due: dueOnLastDay(dates, st.rebalance) || startReb(i) || flatDue(i), ...(notes ? { notes } : {}), ...(scores ? { scores } : {}), ...(Object.keys(nextStops).length ? { stops: nextStops } : {}),
+          date: d, kept: !w, due: dueOnLastDay(dates, st.rebalance, st.closedDays) || startReb(i) || flatDue(i), ...(notes ? { notes } : {}), ...(scores ? { scores } : {}), ...(Object.keys(nextStops).length ? { stops: nextStops } : {}),
           picks: Object.entries(weights).map(([t, weight]) => ({ ticker: t, weight, close: P.closeFilled[col(t)][i] }))
             .sort((a, b) => b.weight - a.weight),
         };

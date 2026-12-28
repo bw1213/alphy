@@ -6,6 +6,7 @@ import type { Holding } from "../kis/trading";
 import { formatReport, runEvening, type EveningDeps, type EveningReport } from "../auto/evening";
 import { notify } from "../auto/telegram";
 import { planMarket } from "../auto/session";
+import { kst } from "../auto/time";
 import { loadHistory } from "./value";
 import { appendManualLog, loadAccounts, loadManualLog, type ManualAccount } from "./store";
 
@@ -29,12 +30,13 @@ export async function runManual(a: ManualAccount, trigger: EveningReport["trigge
 export const formatManual = (a: ManualAccount, r: EveningReport): string => `〔${a.name}〕\n${formatReport(r)}`;
 
 /** 한 사람의 수동 계좌 모두: 계산 + 기록 + 알림. 돌려줌: 계산한 계좌 수와 실패 수 */
-export async function manualEveningFor(user: string, trigger: EveningReport["trigger"], opts: { notify?: boolean; e?: Env; only?: string; load?: EveningDeps["load"]; now?: number } = {}): Promise<{ ok: number; fail: number; reports: Record<string, EveningReport> }> {
+export async function manualEveningFor(user: string, trigger: EveningReport["trigger"], opts: { notify?: boolean; e?: Env; only?: string; load?: EveningDeps["load"]; now?: number; retry?: boolean } = {}): Promise<{ ok: number; fail: number; reports: Record<string, EveningReport> }> {
   const e = opts.e ?? process.env;
   const out = { ok: 0, fail: 0, reports: {} as Record<string, EveningReport> };
   const logs = loadManualLog(user, e);
   for (const a of loadAccounts(user, e)) {
     if (opts.only && a.id !== opts.only) continue;
+    if (opts.retry && (logs[a.id] ?? []).some((x) => x.runDate === kst(opts.now ?? Date.now()).date && x.trigger === "schedule" && x.status !== "error")) continue;
     if (!a.plan || (trigger === "schedule" && !a.plan.enabled)) continue;
     // 미국 종목만: 지난 정상 계산 뒤로 새 시세가 없으면(미국 휴장) 건너뜀
     const prevDataDate = planMarket(a.plan) === "US" && trigger === "schedule"

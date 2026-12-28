@@ -20,7 +20,8 @@ import { formatManual, manualEveningFor } from "../manual/evening";
 import { loadAccounts } from "../manual/store";
 import { KIS_ID, kisViewOf, loadHistory, refreshHistory, saveHistory, storeKisView, type KisRaw, type KisView } from "../manual/value";
 import { hasKisAccount, kisReader } from "../manual/kis";
-import { clockOf, isMixed, krSession, planMarket, planMarkets, US_SESSION, type Market, type Session } from "./session";
+import { isTossId } from "../settings/userdir";
+import { clockOf, isMixed, krSession, marketOf, planMarket, planMarkets, US_LIMIT_BAND, US_SESSION, type Market, type Session } from "./session";
 import { sessionOn } from "./calendar";
 import { addDays, detectLateOpen, krTradingStarted, refreshCalendar, tradingDay } from "../market/holidays";
 
@@ -227,6 +228,9 @@ function slotDue(now: number, ev: Slot | undefined): boolean {
   return now - ev.lastTry >= RETRY_MS;
 }
 
+/** 다시 시도할 때, 오늘 예약 계산이 이미 끝난 계좌는 건너뜀 */
+const calcDone = (log: EveningReport[], date: string) => log.some((r) => r.runDate === date && r.trigger === "schedule" && r.status !== "error");
+
 export async function accountSnapshot(u: User, market: Market | Market[] = "KR", e: Env = process.env, now = Date.now(), acct: string = KIS_ID) {
   const ms = Array.isArray(market) ? market : [market];
   const raw = await kisReader(u, e, acct)();
@@ -252,7 +256,7 @@ export async function accountSnapshot(u: User, market: Market | Market[] = "KR",
   };
 }
 
-export async function eveningFor(u: User, trigger: EveningReport["trigger"], opts: { notify?: boolean; e?: Env; mixed?: boolean; acct?: string } = {}): Promise<EveningReport | null> {
+export async function eveningFor(u: User, trigger: EveningReport["trigger"], opts: { notify?: boolean; e?: Env; mixed?: boolean; acct?: string; preview?: boolean } = {}): Promise<EveningReport | null> {
   const e = opts.e ?? process.env;
   const acct = opts.acct ?? KIS_ID;
   const plan = loadPlan(u.id, e, acct);
@@ -271,9 +275,17 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
   const acctFlows = loadHistory(u.id, e).flows?.[acct] ?? [];
   const flow = flowsAfter(perf.base, acctFlows);
   const limit = autoLimitFor(u.id, e);
-  const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: limit.maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished,
+  const former = [...new Set(loadLog(u.id, e, acct).filter((x) => x.label === plan.label)
+    .flatMap((x) => [...x.orders.filter((o) => o.side === "buy").map((o) => o.ticker), ...(x.targets ?? []).filter((t) => t.targetQty > 0 && !t.outside).map((t) => t.ticker)]))];
+  const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: limit.maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished, former, forceDue: opts.preview,
     cap: perf.env === "real" ? limit.realBudget : undefined,
     startTotal: perf.base?.total, extra: perf.base && !flowsOn(plan) ? flow : undefined });
+  if (isTossId(acct) && seen && r.fx) {
+    const sum = (side: "buy" | "sell") => r.orders.filter((o) => o.side === side && marketOf(o.ticker) === "US").reduce((a, o) => a + o.amount, 0);
+    const short = sum("buy") * (1 + US_LIMIT_BAND) - sum("sell") - (seen.usd ? seen.usd.cash * seen.usd.fx : 0);
+    if (short > r.fx) r.warnings.unshift(`달러가 약 $${Math.ceil(short / r.fx).toLocaleString("en-US")} 모자랍니다. 토스증권 API는 자동 환전을 하지 않으니 미국 장 시작 전에 토스 앱에서 환전하세요.`);
+  }
+  if (opts.preview) return r;
   appendLog(r, u.id, e, acct);
   if (seen) { try { saveHistory(storeKisView(loadHistory(u.id, e), acct, seen), u.id, e); } catch { } }
   if (r.status === "ok" && r.accountTotal != null) {
@@ -296,24 +308,25 @@ export async function tick(now = Date.now(), e: Env = process.env): Promise<void
   const prev = st.evening?.date === k.date ? st.evening : undefined;
   saveState({ ...st, evening: { date: k.date, attempts: (prev?.attempts ?? 0) + 1, lastTry: now, done: false } }, e);
   try {
-    let ok = 0, fail = 0;
+    let fail = 0;
     for (const u of listUsers(e)) {
       if (u.disabled) continue;
       const user = getUser(u.id, e) ?? u;
       const parts: string[] = [];
       for (const a of planAccounts(user, e)) {
+        if (prev && calcDone(loadLog(u.id, e, a), k.date)) continue;
         try {
           const r = await eveningFor(user, "schedule", { e, notify: false, acct: a });
           if (r && r.status !== "holiday") parts.push(`${tagFor(user, a, e)}${formatReport(r)}`);
           if (r) {
-            if (r.status === "error") fail++; else ok++;
+            if (r.status === "error") fail++;
             console.log(`[auto] ${k.date} 저녁 계산 ${u.id}/${a}: ${r.status}${r.error ? ` ${r.error}` : ""} 주문 ${r.orders.length}건`);
           }
         } catch (err) { fail++; console.error(`[auto] ${u.id}/${a} 저녁 계산 오류: ${(err as Error).message}`); }
       }
       try {
-        const m = await manualEveningFor(u.id, "schedule", { e, notify: false });
-        ok += m.ok; fail += m.fail;
+        const m = await manualEveningFor(u.id, "schedule", { e, notify: false, retry: !!prev });
+        fail += m.fail;
         const accts = loadAccounts(u.id, e);
         for (const [id, r] of Object.entries(m.reports)) {
           const a = accts.find((x) => x.id === id);
@@ -333,7 +346,7 @@ export async function tick(now = Date.now(), e: Env = process.env): Promise<void
     }
     const cur = loadState(e);
     const attempts = cur.evening?.attempts ?? 1;
-    saveState({ ...cur, evening: { date: k.date, attempts, lastTry: now, done: !(fail > 0 && ok === 0) } }, e);
+    saveState({ ...cur, evening: { date: k.date, attempts, lastTry: now, done: fail === 0 } }, e);
   } finally { running = false; }
 }
 
@@ -348,21 +361,22 @@ export async function mixTick(now = Date.now(), e: Env = process.env): Promise<v
   const prev = st.mix?.date === k.date ? st.mix : undefined;
   saveState({ ...st, mix: { date: k.date, attempts: (prev?.attempts ?? 0) + 1, lastTry: now, done: false } }, e);
   try {
-    let ok = 0, fail = 0;
+    let fail = 0;
     for (const u of listUsers(e)) {
       if (u.disabled) continue;
       const user = getUser(u.id, e) ?? u;
       for (const a of planAccounts(user, e)) {
+        if (prev && calcDone(loadLog(u.id, e, a), k.date)) continue;
         try {
           const r = await eveningFor(user, "schedule", { e, mixed: true, acct: a });
           if (!r) continue;
-          if (r.status === "error") fail++; else ok++;
+          if (r.status === "error") fail++;
           console.log(`[auto] ${k.date} 섞은 운용 계산 ${u.id}/${a}: ${r.status}${r.error ? ` ${r.error}` : ""} 주문 ${r.orders.length}건`);
         } catch (err) { fail++; console.error(`[auto] ${u.id}/${a} 섞은 운용 계산 오류: ${(err as Error).message}`); }
       }
     }
     const cur = loadState(e);
-    saveState({ ...cur, mix: { date: k.date, attempts: cur.mix?.attempts ?? 1, lastTry: now, done: !(fail > 0 && ok === 0) } }, e);
+    saveState({ ...cur, mix: { date: k.date, attempts: cur.mix?.attempts ?? 1, lastTry: now, done: fail === 0 } }, e);
   } finally { mixRunning = false; }
 }
 
