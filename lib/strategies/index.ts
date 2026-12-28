@@ -202,6 +202,7 @@ const rotationPlusCode = `// 모멘텀 회전 (조절 많은 버전): 매달 말
 // p.turn  1 = 1년 수익률은 양수인데 최근 1개월이 음수인 종목(꺾이는 중)은 후보에서 뺌
 // p.mid   0보다 크면 미국 중간선거가 있는 해(2002·2006·…·2026)에는 고른 비중을 p.mid% 로 줄이고 남는 몫은 피난처로
 // p.park  1 = 금리 ETF처럼 거의 안 출렁이는 종목(60일 변동성 연 3% 미만)은 고르는 후보에서 빼고, 끝까지 남는 몫(현금)을 모두 거기에 넣음
+//         2 = 3% 대신 목록에서 가장 덜 출렁이는 종목(연 20% 미만)을 씀. 원화로 재면 환율 때문에 3%를 넘는 달러 단기채(BIL 등)용
 // p.seas  0보다 크면 지난 p.seas 해 같은 때(다음 한 달)의 평균 수익률(%)에 p.seasW 를 곱해 순위 점수에 더함
 // p.like  0보다 크면 지난 10년의 달 중 모든 종목의 1·3·12개월 흐름이 지금과 가장 닮은 p.like 개 달을 찾아, 그 다음 한 달 평균 수익률(%)에 p.likeW 를 곱해 순위 점수에 더함
 // p.likeCut 1 = 닮은 달 다음 한 달 평균이 마이너스인 종목은 후보에서 뺌
@@ -285,7 +286,7 @@ const allowed = (t) => {
 };
 // 분배락으로 떨어진 날 때문에 금리 ETF가 출렁이는 종목으로 보이지 않게 분배금을 넣고 잼
 const volTR = (t) => { const was = ctx.tr; ctx.tr = true; const v = vol(t); ctx.tr = was; return v; };
-const parks = p.park === 1 ? ctx.tickers.filter((t) => ctx.close(t) > 0 && volTR(t) * Math.sqrt(252) < 0.03) : [];
+const parks = p.park === 1 || p.park === 2 ? ctx.tickers.filter((t) => ctx.close(t) > 0 && volTR(t) * Math.sqrt(252) < (p.park === 2 ? 0.2 : 0.03)) : [];
 const park = parks.sort((a, b) => volTR(a) - volTR(b))[0] ?? null;
 const parkRest = (w) => {
   if (!park) return w;
@@ -626,7 +627,7 @@ export const STRATEGIES: StrategyDef[] = [
       { key: "dvol", label: "하락 변동성만 보기 (1 = 켬)", default: 0, min: 0, max: 1, step: 1 },
       { key: "ens", label: "여러 설정 평균(0 끔, 1 켬: 재는 법 0·2 × 종목 수 N·N-1)", default: 0, min: 0, max: 1 },
       { key: "flatDaily", label: "현금·금리 ETF만 있을 땐 N 영업일마다 계산(0 끔, 1 매일, 5 매주, 10 2주)", default: 0, min: 0, max: 60, step: 1 },
-      { key: "park", label: "남는 현금을 금리 ETF에(1 = 켬, 연 변동성 3% 미만 종목은 후보에서 빠짐)", default: 0, min: 0, max: 1, step: 1 },
+      { key: "park", label: "남는 현금을 금리 ETF에(1 = 켬, 연 변동성 3% 미만 종목은 후보에서 빠짐, 2 = 가장 덜 출렁이는 종목 하나, 달러 단기채용)", default: 0, min: 0, max: 2, step: 1 },
       { key: "rev", label: "3년 가장 부진한 종목에 담을 몫(%, 0 끔)", default: 0, min: 0, max: 30, step: 5 },
       { key: "eq", label: "전략 흐름 브레이크: 최근 몇 번 계산 평균과 비교(0 끔)", default: 0, min: 0, max: 24, step: 1 },
       { key: "ecut", label: "브레이크 때 남길 비중(%)", default: 50, min: 0, max: 100, step: 10 },
