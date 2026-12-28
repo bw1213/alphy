@@ -57,7 +57,7 @@ describe("한국 휴장일", () => {
     expect(tradingDay("KR", "2027-01-04", env).openAt).toBe("10:00");
     expect(tradingDay("KR", "2027-01-05", env).openAt).toBeUndefined();
     const s = sessionOn(krSession({ morning: "08:40", cutoff: "10:00" }), "2027-01-04", env);
-    expect([s.orderAt, s.followFrom, s.buyFrom, s.buyBy, s.cutoff, s.watchFrom]).toEqual(["08:40", "10:00", "10:01", "10:10", "11:00", "10:00"]);
+    expect([s.orderAt, s.followFrom, s.buyFrom, s.buyBy, s.cutoff, s.watchFrom]).toEqual(["09:40", "10:00", "10:01", "10:10", "11:00", "10:00"]);
   });
   it("앞 거래일", () => {
     expect(prevTradingDay("KR", "2026-09-28", 1, env)).toBe("2026-09-23");

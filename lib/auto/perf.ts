@@ -88,7 +88,8 @@ export interface PerfSummary {
 }
 export function summarize(f: PerfFile | null): PerfSummary | null {
   if (!f?.points.length) return null;
-  const b = f.base?.total || 1;
   const acct = [...f.points].reverse().find((x) => x.pnl != null);
-  return { days: f.points.length, ...(acct ? { pnl: acct.pnl!, pnlPct: (acct.pnl! / b) * 100 } : {}) };
+  // 기준 + 그 뒤 입출금
+  const b = acct?.total != null ? acct.total - acct.pnl! : f.base?.total ?? 0;
+  return { days: f.points.length, ...(acct ? { pnl: acct.pnl!, ...(b > 0 ? { pnlPct: (acct.pnl! / b) * 100 } : {}) } : {}) };
 }

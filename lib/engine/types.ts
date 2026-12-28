@@ -43,6 +43,8 @@ export interface RunSettings {
   rebalanceBand: number; // 보유비중 차이가 이보다 작으면 수량 조정 안 함
   /** 평가 시작 전날(시작일 직전 거래일)도 리밸런싱 날로 봄 → 주·월·분기 전략도 첫 거래일 시가에 바로 비중대로 삼 (수동 계좌 저녁 계산) */
   rebalanceAtStart?: boolean;
+  /** 마지막 날 앞뒤의 평일 휴장일: 월말이 휴장이면 그 전 거래일을 기간의 마지막 날로 봄 (자동 매매 저녁 계산) */
+  closedDays?: string[];
   warmup: number; // 최소 영업일 수
   /**
    * 장중 매도: 손절·익절과 전략이 걸어 둔 매도 가격(ctx.stops)을 그날 장중 저가·고가로 확인해
