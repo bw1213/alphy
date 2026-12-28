@@ -21,7 +21,7 @@ import { loadAccounts } from "../manual/store";
 import { KIS_ID, kisViewOf, loadHistory, refreshHistory, saveHistory, storeKisView, type KisRaw, type KisView } from "../manual/value";
 import { hasKisAccount, kisReader } from "../manual/kis";
 import { isTossId } from "../settings/userdir";
-import { clockOf, isMixed, krSession, marketOf, planMarket, planMarkets, US_LIMIT_BAND, US_SESSION, type Market, type Session } from "./session";
+import { clockOf, isMixed, krSession, marketOf, planMarket, planMarkets, KR_BUY_BAND, US_LIMIT_BAND, US_SESSION, type Market, type Session } from "./session";
 import { sessionOn } from "./calendar";
 import { addDays, detectLateOpen, krTradingStarted, refreshCalendar, tradingDay } from "../market/holidays";
 
@@ -256,6 +256,13 @@ export async function accountSnapshot(u: User, market: Market | Market[] = "KR",
   };
 }
 
+/** 한국 매수에 모자란 원화. 달러(예수금·미국 매도 대금)로 메울 수 있을 때만 */
+export function krwShort(r: EveningReport, usdCash: number): number {
+  const sum = (side: "buy" | "sell", m: Market) => r.orders.filter((o) => o.side === side && marketOf(o.ticker) === m).reduce((a, o) => a + o.amount, 0);
+  const short = sum("buy", "KR") * (1 + KR_BUY_BAND) - sum("sell", "KR") - ((r.accountCash ?? 0) - usdCash);
+  return r.accountCash != null && short > 10_000 && usdCash + sum("sell", "US") > 10_000 ? short : 0;
+}
+
 export async function eveningFor(u: User, trigger: EveningReport["trigger"], opts: { notify?: boolean; e?: Env; mixed?: boolean; acct?: string; preview?: boolean } = {}): Promise<EveningReport | null> {
   const e = opts.e ?? process.env;
   const acct = opts.acct ?? KIS_ID;
@@ -284,6 +291,8 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
     const sum = (side: "buy" | "sell") => r.orders.filter((o) => o.side === side && marketOf(o.ticker) === "US").reduce((a, o) => a + o.amount, 0);
     const short = sum("buy") * (1 + US_LIMIT_BAND) - sum("sell") - (seen.usd ? seen.usd.cash * seen.usd.fx : 0);
     if (short > r.fx) r.warnings.unshift(`달러가 약 $${Math.ceil(short / r.fx).toLocaleString("en-US")} 모자랍니다. 토스증권 API는 자동 환전을 하지 않으니 미국 장 시작 전에 토스 앱에서 환전하세요.`);
+    const w = krwShort(r, seen.usd ? seen.usd.cash * seen.usd.fx : 0);
+    if (w > 0) r.warnings.unshift(`원화가 약 ${Math.ceil(w).toLocaleString("en-US")}원 모자랍니다. 토스증권 API는 자동 환전을 하지 않으니 달러를 토스 앱에서 원화로 환전하세요.`);
   }
   if (opts.preview) return r;
   appendLog(r, u.id, e, acct);

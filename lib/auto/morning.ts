@@ -263,7 +263,8 @@ export function unfinishedItems(days: MorningDay[], label: string, market: Marke
     .sort((a, b) => b.date.localeCompare(a.date))[0];
   if (!last || last.phase === "stopped" || last.phase === "placed" || last.phase === "buying") return [];
   if (last.date < minusDays(today, 7)) return [];
-  return last.items.filter((it) => it.status !== "filled" && !it.fillUnknown && it.filledQty < it.planned && !/팔 주식이 없습니다/.test(it.error ?? ""))
+  // 현금이 모자라 수량을 줄여 산 매수는 줄인 만큼 다 체결돼도 나머지가 남아 있음
+  return last.items.filter((it) => (it.status !== "filled" || it.side === "buy") && !it.fillUnknown && it.filledQty < it.planned && !/팔 주식이 없습니다/.test(it.error ?? ""))
     .map((it) => ({ ticker: it.ticker, side: it.side, qty: it.planned - it.filledQty, retry: it.retry ?? 0 }));
 }
 
