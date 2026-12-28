@@ -299,7 +299,7 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   const cur = (t: string) => real?.get(t) ?? 0;
   const pxOf = (t: string) => { const c = close(t); return c > 0 ? c : acctPx.get(t)?.price ?? NaN; };
   const strategyTickers = new Set([...(plan.tickers.length ? plan.tickers : []), ...(sig?.picks ?? []).map((x) => x.ticker), ...btQty.keys(),
-    ...(man ? [] : (deps.former ?? []).filter((t) => planMarkets(plan).includes(marketOf(t))))]);
+    ...(man ? [] : (plan.sellOthers ? [...(real?.keys() ?? [])] : deps.former ?? []).filter((t) => planMarkets(plan).includes(marketOf(t))))]);
   const outside = real ? [...real.entries()].filter(([t, q]) => q > 0 && !strategyTickers.has(t)) : [];
   const outsideValue = outside.reduce((a, [t, q]) => a + q * (pxOf(t) || 0), 0);
 
@@ -347,7 +347,7 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
       const diff = tq - c;
       if (!diff || (tq > 0 && c > 0 && Math.abs(diff) * px < base * BAND)) continue;
       r.orders.push({ ticker: t, name: name(t), side: diff > 0 ? "buy" : "sell", qty: Math.abs(diff), price: px, amount: Math.abs(diff) * px, curQty: c, targetQty: tq,
-        note: notes[t] ?? (deps.former?.includes(t) && !plan.tickers.includes(t) ? "전략 종목에서 빠져 매도" : diff > 0 ? "목표 보유보다 적어 매수" : "목표 보유보다 많아 매도") });
+        note: notes[t] ?? (!man && plan.tickers.length && !plan.tickers.includes(t) ? (deps.former?.includes(t) ? "전략 종목에서 빠져 매도" : "전략에 없는 종목 매도") : diff > 0 ? "목표 보유보다 적어 매수" : "목표 보유보다 많아 매도") });
     }
   }
   if (!man && deps.unfinished?.length) {

@@ -19,6 +19,8 @@ export interface AutoPlan {
   flows?: boolean;
   /** false 면 리밸런싱 사이에 생긴 현금을 금리 ETF에 넣지 않음 */
   park?: boolean;
+  /** true 면 전략에 없는 보유 종목도 리밸런싱 날 팖 */
+  sellOthers?: boolean;
   realConfirmedAt?: string;
   updatedAt: string;
 }
@@ -66,7 +68,7 @@ export function cleanPlan(x: any, user: string, today: string, lib: SavedStrateg
   if (!ISO.test(startDate)) startDate = today;
   if (startDate > today) startDate = today;
   const intraday = typeof strategy?.intraday === "boolean" ? strategy.intraday : x?.intraday !== false;
-  return { strategy, builtin, label, tickers, startDate, enabled: x?.enabled !== false, intraday, flows: x?.flows !== false, park: x?.park !== false, updatedAt: new Date().toISOString() };
+  return { strategy, builtin, label, tickers, startDate, enabled: x?.enabled !== false, intraday, flows: x?.flows !== false, park: x?.park !== false, sellOthers: x?.sellOthers === true, updatedAt: new Date().toISOString() };
 }
 
 export function strategyTickers(s: SavedStrategy): string[] | null {
@@ -100,8 +102,36 @@ export function loadPlan(user: string = OWNER_ID, e: Env = process.env, acct: st
   } catch { return null; }
 }
 
+/** 화면에서 저장한 그대로의 종목 (내 전략의 최신 목록을 따라가기 전) */
+function storedTickers(user: string, e: Env, acct: string): string[] {
+  try {
+    const t = JSON.parse(fs.readFileSync(userFile(acctFile("auto.json", acct), user, e), "utf8"))?.plan?.tickers;
+    return Array.isArray(t) ? t.map(String) : [];
+  } catch { return []; }
+}
+
+const ownedFile = (user: string, e: Env, acct: string) => userFile(acctFile("auto-owned.json", acct), user, e);
+
+/** 이 계좌에서 전략이 담은 종목. 계산 기록을 지워도 남아, 전략 목록에서 빠진 뒤에도 팔 수 있음 */
+export function loadOwned(user: string = OWNER_ID, e: Env = process.env, acct: string = KIS_ID): string[] {
+  let saved: string[] = [];
+  try { const j = JSON.parse(fs.readFileSync(ownedFile(user, e, acct), "utf8")); if (Array.isArray(j)) saved = j.map(String); } catch { }
+  const log = loadLog(user, e, acct).flatMap((x) => [
+    ...x.orders.filter((o) => o.side === "buy").map((o) => o.ticker),
+    ...(x.targets ?? []).filter((t) => t.targetQty > 0 && !t.outside).map((t) => t.ticker),
+  ]);
+  return [...new Set([...saved, ...log, ...storedTickers(user, e, acct), ...(loadPlan(user, e, acct)?.tickers ?? [])])];
+}
+
+/** 지금 들고 있는 것만 남겨 저장 */
+export function saveOwned(held: string[], user: string = OWNER_ID, e: Env = process.env, acct: string = KIS_ID): void {
+  const owned = loadOwned(user, e, acct).filter((t) => held.includes(t));
+  writeUserFile(acctFile("auto-owned.json", acct), JSON.stringify(owned), user, e);
+}
+
 export function savePlan(plan: AutoPlan | null, user: string = OWNER_ID, e: Env = process.env, acct: string = KIS_ID): void {
   writeUserFile(acctFile("auto.json", acct), JSON.stringify({ plan }, null, 1), user, e);
+  if (!plan) writeUserFile(acctFile("auto-owned.json", acct), "[]", user, e);
 }
 
 export function loadLog(user: string = OWNER_ID, e: Env = process.env, acct: string = KIS_ID): EveningReport[] {

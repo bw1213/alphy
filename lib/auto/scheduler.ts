@@ -4,7 +4,7 @@ import { configDir, loadSettings } from "../settings/store";
 import { getUser, listUsers, type User } from "../settings/users";
 import type { Holding } from "../kis/trading";
 import { formatReport, runEvening, type EveningReport } from "./evening";
-import { appendLog, flowsOn, loadPlan, savePlan } from "./store";
+import { appendLog, flowsOn, loadOwned, loadPlan, saveOwned, savePlan } from "./store";
 import { autoLimitFor, kisAccounts, kisAccountIds, kisAccountName, kisEnvFor } from "../kis/userkeys";
 import { tradeEnv } from "../kis/config";
 import { addPoint, flowsAfter, loadPerf, perfFor, savePerf } from "./perf";
@@ -271,12 +271,12 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
   const days = Object.values(loadDays(u.id, e, acct));
   const unfinished = markets.flatMap((m) => unfinishedItems(days, plan.label, m, clockOf(m).date));
   let seen: KisView | undefined;
-  const holdings = async () => { const s = await accountSnapshot(u, markets, e, Date.now(), acct); seen = s.view; return s; };
+  let held: string[] | undefined;
+  const holdings = async () => { const s = await accountSnapshot(u, markets, e, Date.now(), acct); seen = s.view; held = s.holdings.filter((h) => h.qty > 0).map((h) => h.code); return s; };
   const acctFlows = loadHistory(u.id, e).flows?.[acct] ?? [];
   const flow = flowsAfter(perf.base, acctFlows);
   const limit = autoLimitFor(u.id, e);
-  const former = [...new Set(loadLog(u.id, e, acct).filter((x) => x.label === plan.label)
-    .flatMap((x) => [...x.orders.filter((o) => o.side === "buy").map((o) => o.ticker), ...(x.targets ?? []).filter((t) => t.targetQty > 0 && !t.outside).map((t) => t.ticker)]))];
+  const former = loadOwned(u.id, e, acct);
   const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: limit.maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished, former, forceDue: opts.preview,
     cap: perf.env === "real" ? limit.realBudget : undefined,
     startTotal: perf.base?.total, extra: perf.base && !flowsOn(plan) ? flow : undefined });
@@ -287,6 +287,7 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
   }
   if (opts.preview) return r;
   appendLog(r, u.id, e, acct);
+  if (held) saveOwned(held, u.id, e, acct);
   if (seen) { try { saveHistory(storeKisView(loadHistory(u.id, e), acct, seen), u.id, e); } catch { } }
   if (r.status === "ok" && r.accountTotal != null) {
     try { savePerf(addPoint(perf, { date: r.runDate, total: r.accountTotal, cash: r.accountCash, stock: r.accountStock, flow }), u.id, e, acct); }
