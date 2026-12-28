@@ -55,6 +55,15 @@ describe("따를 저녁 계산 고르기", () => {
 });
 
 describe("아침 주문", () => {
+  it("주문할 수 없는 계좌는 주문 없이 직접 매매 안내", async () => {
+    const b = { ...fake({ cash: 1_000_000, held: { S: 3 }, env: "real" }), manualOnly: "퇴직연금 계좌는 주문할 수 없습니다." };
+    const d = await morningStart(plan, [report([sell("S", 3, 10_000), buy("B", 9, 10_000)])], b, at(TODAY, "08:40"));
+    expect(b.calls).toEqual([]);
+    expect(d.phase).toBe("skipped");
+    expect(d.reason).toMatch(/직접 매매하세요: 매도 NS \(S\) 3주, 매수 NB \(B\) 9주/);
+    expect(d.items.map((x) => x.status)).toEqual(["skipped", "skipped"]);
+    expect(formatDay(d, false)).toMatch(/주문 안 함: 퇴직연금/);
+  });
   it("현금이 충분하면 매도·매수를 같이, 매도는 보유 수량까지만", async () => {
     const b = fake({ cash: 1_000_000, held: { S: 3 } });
     const d = await morningStart(plan, [report([sell("S", 5, 10_000), buy("B", 10, 10_000)])], b, at(TODAY, "08:40"));

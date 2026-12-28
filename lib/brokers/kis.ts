@@ -74,10 +74,13 @@ function usTrader(u: User, e: Env, client: KisClient): Broker {
   };
 }
 
+export const PENSION_NO_ORDER = "퇴직연금 계좌는 한국투자증권 API로 주문할 수 없어 주문을 보내지 않습니다.";
+
 function krTrader(u: User, e: Env, client: KisClient): Broker {
   const quote = quoteVia(e, u.id, kisMarket(client));
   return {
     env: client.env,
+    ...(isPensionAccount(client.cred.acntPrdtCd) ? { manualOnly: PENSION_NO_ORDER } : {}),
     balance: () => getBalance(client),
     buyable: (code, price) => buyableCash(client, code, price),
     place: async (o) => {
