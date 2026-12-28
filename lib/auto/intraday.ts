@@ -155,7 +155,7 @@ export async function intradayCheck(d: IntradayDay, b: Broker, now: number, lim:
         if (b.env === "real") { try { lim.addUsage?.(krw(qty * price)); } catch { } }
         Object.assign(s, { status: "placed", orderNo: res.orderNo, orgNo: res.orgNo });
         held.set(t, have - qty);
-        d.log.push(`${hm} ${what} → ${qty}주 ${how} 매도 (주문번호 ${res.orderNo})`);
+        d.log.push(`${hm} ${what} → ${qty}주 ${how} 매도`);
         msgs.push(`${head}\n${short} → ${qty}주 ${how} 매도${qty < want && !allOut ? ` (계좌에 ${have}주만)` : ""}`);
       } catch (err) {
         Object.assign(s, { status: "failed", error: (err as Error).message });
