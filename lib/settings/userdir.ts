@@ -17,8 +17,8 @@ type Env = Record<string, string | undefined>;
 export const OWNER_ID = "owner";
 
 export const USER_FILES = ["strategies.json", "last-state.json", "order-usage.json"] as const;
-export const NEW_USER_FILES = ["auto.json", "auto-log.json", "notify.json", "auto-orders.json", "auto-intraday.json", "auto-perf.json", "manual.json", "manual-log.json", "manual-trades.json", "manual-history.json", "account-ledger.json", "statement-debug.json", "account-order.json"] as const;
-export type AcctFileName = "auto.json" | "auto-log.json" | "auto-orders.json" | "auto-intraday.json" | "auto-perf.json" | "order-usage.json";
+export const NEW_USER_FILES = ["auto.json", "auto-log.json", "notify.json", "auto-orders.json", "auto-intraday.json", "auto-perf.json", "auto-owned.json", "manual.json", "manual-log.json", "manual-trades.json", "manual-history.json", "account-ledger.json", "statement-debug.json", "account-order.json"] as const;
+export type AcctFileName = "auto.json" | "auto-log.json" | "auto-orders.json" | "auto-intraday.json" | "auto-perf.json" | "auto-owned.json" | "order-usage.json";
 export type UserFileName = (typeof USER_FILES)[number] | (typeof NEW_USER_FILES)[number] | `${string}.kis-${string}.json` | `${string}.toss-${string}.json`;
 
 /** 예전 기본 계좌에서 옮긴 한국투자증권 계좌 id. 그 밖은 kis-<영숫자>, 토스증권은 toss-<영숫자> */

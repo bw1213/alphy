@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { formatReport, runEvening, type EveningDeps } from "@/lib/auto/evening";
 import { morningStart, type Broker } from "@/lib/auto/morning";
 import { summarize } from "@/lib/auto/perf";
-import type { AutoPlan } from "@/lib/auto/store";
+import { clearOldRecords } from "@/lib/auto/clear";
+import { appendLog, loadOwned, saveOwned, savePlan, type AutoPlan } from "@/lib/auto/store";
 import { closedAround } from "@/lib/auto/calendar";
 import type { DataRequest, DataResponse } from "@/lib/data/server";
 import type { Bar } from "@/lib/engine/types";
@@ -84,6 +85,24 @@ describe("리밸런싱 날 계좌", () => {
     expect(orders(r)).toEqual(["sell 000009", "buy 000002"]);
     expect(r.orders[1].qty).toBeGreaterThan(9_000);
     expect(orders(await krRun("2026-12-29", { holdings, former: ["000009"] }))).toEqual([]);
+  });
+
+  it("다른 종목도 팔기를 켜면 직접 산 종목도 팖", async () => {
+    const r = await runEvening({ ...kr, sellOthers: true }, "schedule", { load: async (q: DataRequest) => res({ "000001": bars("KR", q.end!, 100), "000002": bars("KR", q.end!, 100) }), now: at("2026-12-30", "18:00"), env, holdings: hold("000009", 10_000) });
+    expect(orders(r)).toEqual(["sell 000009", "buy 000002"]);
+  });
+
+  it("전략이 담은 종목은 지난 기록을 지워도 기억하고, 다 팔거나 운용을 그만두면 잊음", async () => {
+    savePlan(kr, "owner", env);
+    appendLog(await krRun("2026-12-30", { holdings: hold("000009", 10_000), former: ["000009"] }), "owner", env);
+    saveOwned(["000002", "000009"], "owner", env);
+    clearOldRecords("2027-12-31", "owner", env);
+    savePlan({ ...kr, tickers: ["000001"] }, "owner", env);
+    expect(loadOwned("owner", env).sort()).toEqual(["000001", "000002"]);
+    saveOwned(["000001"], "owner", env);
+    expect(loadOwned("owner", env)).toEqual(["000001"]);
+    savePlan(null, "owner", env);
+    expect(loadOwned("owner", env)).toEqual([]);
   });
 
   it("계좌를 못 읽으면 실패로 남겨 다시 시도하게 함", async () => {

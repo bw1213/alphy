@@ -22,7 +22,7 @@ import { marketOf, planMarkets } from "@/lib/auto/session";
 
 interface PlanView {
   label: string; kind: "builtin" | "cycle" | "builder" | "custom"; strategyName: string | null; builtin: string | null;
-  tickers: string[]; startDate: string; enabled: boolean; intraday?: boolean; flows?: boolean; park?: boolean; updatedAt: string;
+  tickers: string[]; startDate: string; enabled: boolean; intraday?: boolean; flows?: boolean; park?: boolean; sellOthers?: boolean; updatedAt: string;
 }
 interface AutoState {
   acct?: string; acctName?: string; broker?: string;
@@ -200,7 +200,7 @@ export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: 
   const [st, setSt] = useState<AutoState | null>(null);
   const [tg, setTg] = useState<TgState | null>(null);
   const [lib, setLib] = useState<SavedStrategy[]>([]);
-  const [form, setForm] = useState({ strategy: "", tickers: "", startDate: "", enabled: true, intraday: true, flows: true, park: true });
+  const [form, setForm] = useState({ strategy: "", tickers: "", startDate: "", enabled: true, intraday: true, flows: true, park: true, sellOthers: false });
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -220,7 +220,7 @@ export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: 
     if (a) {
       setSt(a); setTime(a.eveningTime); setMt(a.times);
       const p: PlanView | null = a.plan;
-      if (p) setForm({ strategy: p.builtin ? `builtin:${p.builtin}` : `saved:${p.strategyName}`, tickers: p.tickers.join(", "), startDate: p.startDate, enabled: p.enabled, intraday: p.intraday !== false, flows: p.flows !== false, park: p.park !== false });
+      if (p) setForm({ strategy: p.builtin ? `builtin:${p.builtin}` : `saved:${p.strategyName}`, tickers: p.tickers.join(", "), startDate: p.startDate, enabled: p.enabled, intraday: p.intraday !== false, flows: p.flows !== false, park: p.park !== false, sellOthers: p.sellOthers === true });
       else setForm((f) => ({ ...f, startDate: f.startDate || a.today }));
     }
     if (t) setTg(t);
@@ -288,6 +288,10 @@ export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: 
             <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 4 }}>
               <input type="checkbox" style={{ width: "auto", flex: "none" }} checked={form.park} onChange={(e) => setForm({ ...form, park: e.target.checked })} /> 남는 현금은 금리 ETF에
               <Info>전략 종목에 금리 ETF가 있으면 리밸런싱 날 남는 비중과 그 사이 생긴 현금(입금·분배금 등)을 그 ETF로 삽니다.</Info>
+            </label>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, marginTop: 4 }}>
+              <input type="checkbox" style={{ width: "auto", flex: "none" }} checked={form.sellOthers} onChange={(e) => setForm({ ...form, sellOthers: e.target.checked })} /> 직접 산 다른 종목도 리밸런싱 날 팔기
+              <Info>전략이 담았다가 목록에서 빠진 종목은 이 설정과 상관없이 리밸런싱 날 팝니다. 켜면 직접 산 종목까지 모두 팔고 계좌 전체를 전략대로 맞춥니다.</Info>
             </label>
               </StrategyFields>
             <div className="btns" style={{ marginTop: 12 }}>

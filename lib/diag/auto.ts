@@ -5,7 +5,7 @@
  */
 import { getUser } from "../settings/users";
 import { KIS_ID, OWNER_ID } from "../settings/userdir";
-import { loadLog, loadPlan, planKind } from "../auto/store";
+import { loadLog, loadOwned, loadPlan, planKind } from "../auto/store";
 import { loadPerf, perfFor, summarize } from "../auto/perf";
 import { loadDays } from "../auto/morning";
 import { loadIntradayDays } from "../auto/intraday";
@@ -34,7 +34,7 @@ export async function autoPreview(acct: string = KIS_ID) {
     try { usBuyable[t] = Math.round(await brokerFor(u, process.env, "US", acct).buyable(t, 1 / (1 + BUY_GAP))); }
     catch (e) { usBuyable[t] = (e as Error).message; }
   }
-  return { acct, realConfirmed: !!plan.realConfirmedAt, report: r, usBuyable };
+  return { acct, realConfirmed: !!plan.realConfirmedAt, owned: loadOwned(u.id, process.env, acct), sellOthers: !!plan.sellOthers, report: r, usBuyable };
 }
 
 export async function autoReport(acct: string = KIS_ID, withRaw = false) {
