@@ -186,3 +186,62 @@ export function indexMoney(list: ReturnPoint[], bars: IndexClose[]): { value: nu
   const value = units * pxEnd;
   return { value, profit: value - sum.invested };
 }
+
+export interface PeriodPoint extends ReturnPoint { profit: number }
+
+/** from~to 기간만 잘라 첫 기록을 0%·0원으로 다시 맞춤. profit = 평가액 변화 − 그 사이 입출금 */
+export function period(list: ReturnPoint[], from: string, to: string): PeriodPoint[] {
+  const cut = to ? list.filter((p) => p.date <= to) : list;
+  const s = from ? since(cut, from) : cut;
+  if (!s.length) return [];
+  let flows = 0;
+  return s.map((p, i) => {
+    if (i > 0) flows += p.flow;
+    return { ...p, profit: p.total - s[0].total - flows };
+  });
+}
+
+export type BucketUnit = "D" | "W" | "M" | "Y";
+
+const weekKey = (date: string) => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+};
+const bucketKey = (date: string, u: BucketUnit) => (u === "D" ? date : u === "W" ? weekKey(date) : u === "M" ? date.slice(0, 7) : date.slice(0, 4));
+
+/** 기간을 날·주·달·해로 나눠 각 구간의 수익률·수익금 (구간 끝 기록 ÷ 앞 구간 끝 기록) */
+export function buckets(list: PeriodPoint[], unit: BucketUnit): { key: string; from: string; to: string; ret: number; profit: number }[] {
+  const out: { key: string; from: string; to: string; ret: number; profit: number }[] = [];
+  let prev = list[0];
+  for (let i = 1; i < list.length; i++) {
+    const p = list[i];
+    const k = bucketKey(p.date, unit);
+    if (i === list.length - 1 || bucketKey(list[i + 1].date, unit) !== k) {
+      out.push({ key: k, from: prev.date, to: p.date, ret: ((1 + p.ret / 100) / (1 + prev.ret / 100) - 1) * 100, profit: p.profit - prev.profit });
+      prev = p;
+    }
+  }
+  return out;
+}
+
+/** 기간 길이에 맞는 구간 단위 */
+export function autoUnit(from: string, to: string): BucketUnit {
+  const d = (Date.parse(to) - Date.parse(from)) / 864e5;
+  return d <= 45 ? "D" : d <= 200 ? "W" : d <= 1100 ? "M" : "Y";
+}
+
+/** 같은 날 같은 금액(첫 평가액 + 입출금)을 지수에 넣고 뺐다면 기록마다 손익. 시세가 없으면 null */
+export function indexProfits(list: ReturnPoint[], bars: IndexClose[]): (number | null)[] {
+  if (!list.length) return [];
+  const px0 = closeOn(bars, list[0].date);
+  if (!px0) return list.map(() => null);
+  let units = list[0].total / px0, invested = list[0].total, broken = false;
+  return list.map((p, i) => {
+    const px = closeOn(bars, p.date);
+    if (i > 0 && p.flow) {
+      if (!px) broken = true; else { units += p.flow / px; invested += p.flow; }
+    }
+    return broken || !px ? null : units * px - invested;
+  });
+}

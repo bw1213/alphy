@@ -11,7 +11,7 @@ import type { AutoOrder } from "@/lib/auto/evening";
 import type { ManualPosition, ManualTrade } from "@/lib/manual/store";
 import type { KisView, PriceBook, Snapshot } from "@/lib/manual/value";
 import type { Fill } from "@/lib/accounts/fills";
-import { accountReturns, annualized, combinedReturns, indexMoney, indexReturns, maxDrawdown, moneySummary, since, type Flow, type ReturnPoint } from "@/lib/manual/returns";
+import { accountReturns, annualized, autoUnit, buckets, combinedReturns, indexMoney, indexProfits, indexReturns, maxDrawdown, period, type BucketUnit, type Flow, type PeriodPoint, type ReturnPoint } from "@/lib/manual/returns";
 import type { IndexBars } from "@/lib/engine/metrics";
 import Info from "@/components/Info";
 import AppNav from "@/components/AppNav";
@@ -52,6 +52,12 @@ const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 
 const SLOTS = 8;
 const PICK_KEY = "alphy.dashboard.accounts";
+const PERIOD_KEY = "alphy.dashboard.period";
+
+type Range = "1M" | "3M" | "YTD" | "1Y" | "ALL" | "CUSTOM";
+const RANGE_LABEL: Record<Range, string> = { "1M": "1개월", "3M": "3개월", YTD: "올해", "1Y": "1년", ALL: "전체", CUSTOM: "직접" };
+const UNIT_LABEL: Record<BucketUnit, string> = { D: "일별", W: "주별", M: "월별", Y: "연별" };
+const bucketName = (k: string, u: BucketUnit) => (u === "D" ? k.slice(5) : u === "W" ? `${k.slice(5)} 주` : u === "M" ? `${k.slice(2, 4)}.${k.slice(5)}` : k);
 
 function useColors() {
   const read = () => {
@@ -116,7 +122,13 @@ export default function DashboardPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [warn, setWarn] = useState<string[]>([]);
-  const [range, setRange] = useState<"1M" | "3M" | "1Y" | "ALL">("3M");
+  const [range, setRangeRaw] = useState<Range>("3M");
+  const [custom, setCustomRaw] = useState<{ from: string; to: string }>({ from: "", to: "" });
+  const [mode, setMode] = useState<"ret" | "profit">("ret");
+  const [unit, setUnit] = useState<BucketUnit | null>(null);
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem(PERIOD_KEY) ?? "null"); if (v?.range in RANGE_LABEL) { setRangeRaw(v.range); if (v.custom) setCustomRaw(v.custom); } } catch { /* 없음 */ } }, []);
+  const savePeriod = (r: Range, cu: { from: string; to: string }) => { setRangeRaw(r); setCustomRaw(cu); try { localStorage.setItem(PERIOD_KEY, JSON.stringify({ range: r, custom: cu })); } catch { /* 저장 못 함 */ } };
+  const setRange = (r: Range) => savePeriod(r, custom);
   const [table, setTable] = useState(false);
   // 고른 계좌 (null = 전체). 이 브라우저에만 기억
   const [pick, setPick] = useState<string[] | null>(null);
@@ -196,25 +208,34 @@ export default function DashboardPage() {
   const pnlBase = priced.reduce((s, h) => s + h.qty * h.avgPrice, 0);
   const todo = accts.flatMap((a) => (a.last?.orders ?? []).map((o) => ({ a, o, runDate: a.last!.runDate })));
 
+  const { fromDate, toDate } = useMemo(() => {
+    if (!st) return { fromDate: "", toDate: "" };
+    if (range === "CUSTOM") return { fromDate: custom.from, toDate: custom.to && custom.to < st.today ? custom.to : "" };
+    if (range === "ALL") return { fromDate: "", toDate: "" };
+    if (range === "YTD") return { fromDate: `${Number(st.today.slice(0, 4)) - 1}-12-31`, toDate: "" };
+    const d = new Date(`${st.today}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() - (range === "1M" ? 1 : range === "3M" ? 3 : 12));
+    return { fromDate: d.toISOString().slice(0, 10), toDate: "" };
+  }, [st, range, custom]);
+
   // 1) 평가액 추이: 계좌별로 쌓기. 기록이 없는 날은 그 전 값으로 이어 감
   const trend = useMemo(() => {
     if (!st) return [];
     const ids = accts.map((a) => a.id);
     const dates = [...new Set(ids.flatMap((id) => (st.points[id] ?? []).map((p) => p.date)))].sort();
-    const from = range === "ALL" ? "" : (() => { const d = new Date(`${st.today}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - (range === "1M" ? 1 : range === "3M" ? 3 : 12)); return d.toISOString().slice(0, 10); })();
     const lastVal: Record<string, number> = {};
     const rows: Record<string, number | string>[] = [];
     const byDate = Object.fromEntries(ids.map((id) => [id, new Map((st.points[id] ?? []).map((p) => [p.date, p.total]))]));
     for (const date of dates) {
       for (const id of ids) { const v = byDate[id].get(date); if (v != null) lastVal[id] = v; }
-      if (date < from) continue;
+      if (date < fromDate || (toDate && date > toDate)) continue;
       const row: Record<string, number | string> = { date };
       for (const a of accts) { const k = seriesOf(a); row[k] = ((row[k] as number) ?? 0) + (lastVal[a.id] ?? 0); }
       rows.push(row);
     }
     return rows;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [st, accts, range]);
+  }, [st, accts, fromDate, toDate]);
 
   const rets = useMemo(() => {
     const m: Record<string, ReturnPoint[]> = {};
@@ -222,12 +243,6 @@ export default function DashboardPage() {
     return m;
   }, [st, all]);
   const combined = useMemo(() => (st ? combinedReturns(accts.map((a) => ({ points: st.points[a.id] ?? [], flows: (st.retFlows ?? st.flows)?.[a.id] ?? [] }))) : []), [st, accts]);
-  const fromDate = useMemo(() => {
-    if (!st || range === "ALL") return "";
-    const d = new Date(`${st.today}T00:00:00Z`);
-    d.setUTCMonth(d.getUTCMonth() - (range === "1M" ? 1 : range === "3M" ? 3 : 12));
-    return d.toISOString().slice(0, 10);
-  }, [st, range]);
   const firstDate = useMemo(() => (st ? Object.values(st.points).flatMap((l) => l.map((p) => p.date)).sort()[0] ?? "" : ""), [st]);
   const [idx, setIdx] = useState<IndexBars[] | null>(null);
   const [idxErr, setIdxErr] = useState("");
@@ -240,12 +255,13 @@ export default function DashboardPage() {
       .catch((e) => { if (!gone) { setIdx([]); setIdxErr((e as Error).message); } });
     return () => { gone = true; };
   }, [firstDate]);
-  const shown = useMemo(() => (fromDate ? since(combined, fromDate) : combined), [combined, fromDate]);
+  const shown = useMemo(() => period(combined, fromDate, toDate), [combined, fromDate, toDate]);
+  const perAcct = useMemo(() => Object.fromEntries(accts.map((a) => [a.id, period(rets[a.id] ?? [], fromDate, toDate)])) as Record<string, PeriodPoint[]>, [accts, rets, fromDate, toDate]);
   const idxStyle: Record<string, { color: string; dash: string }> = { sp500: { color: c.s[6], dash: "6 4" }, kospi: { color: c.s[5], dash: "2 3" } };
-  const idxRets = useMemo(() => (idx ?? []).map((x) => ({ key: x.key, name: x.name, rets: indexReturns(shown, x.bars), bars: x.bars })), [idx, shown]);
+  const idxRets = useMemo(() => (idx ?? []).map((x) => ({ key: x.key, name: x.name, rets: indexReturns(shown, x.bars), profits: indexProfits(shown, x.bars), bars: x.bars })), [idx, shown]);
   const compareRows = useMemo(() => {
     if (shown.length < 2) return [];
-    const mine = { key: "_all", name: accts.length > 1 ? "내 계좌 합계" : accts[0]?.name ?? "내 계좌", ret: shown.at(-1)!.ret, cagr: annualized(shown), mdd: maxDrawdown(shown), profit: moneySummary(shown)?.profit ?? null };
+    const mine = { key: "_all", name: accts.length > 1 ? "내 계좌 합계" : accts[0]?.name ?? "내 계좌", ret: shown.at(-1)!.ret, cagr: annualized(shown), mdd: maxDrawdown(shown), profit: shown.at(-1)!.profit };
     const rows = idxRets.map((x) => {
       const r = x.rets.at(-1);
       if (r == null || x.rets[0] == null) return null;
@@ -255,14 +271,27 @@ export default function DashboardPage() {
     return [mine, ...rows];
   }, [shown, idxRets, accts]);
   const retChart = useMemo(() => {
-    const cut = (l: ReturnPoint[]) => (fromDate ? since(l, fromDate) : l);
     const rows = new Map<string, Record<string, number | string>>();
-    const put = (key: string, l: ReturnPoint[]) => { for (const p of cut(l)) { const r = rows.get(p.date) ?? { date: p.date }; r[key] = p.ret; rows.set(p.date, r); } };
-    put("_all", combined);
-    if (accts.length > 1) for (const a of accts) put(a.id, rets[a.id] ?? []);
-    for (const x of idxRets) shown.forEach((p, i) => { const v = x.rets[i]; if (v != null) rows.get(p.date)![x.key] = v; });
+    const pick = (p: PeriodPoint) => (mode === "ret" ? p.ret : p.profit);
+    const put = (key: string, l: PeriodPoint[]) => { for (const p of l) { const r = rows.get(p.date) ?? { date: p.date }; r[key] = pick(p); rows.set(p.date, r); } };
+    put("_all", shown);
+    if (accts.length > 1) for (const a of accts) put(a.id, perAcct[a.id] ?? []);
+    for (const x of idxRets) shown.forEach((p, i) => { const v = mode === "ret" ? x.rets[i] : x.profits[i]; if (v != null) rows.get(p.date)![x.key] = v; });
     return [...rows.values()].sort((x, y) => String(x.date).localeCompare(String(y.date)));
-  }, [combined, rets, accts, fromDate, idxRets, shown]);
+  }, [shown, perAcct, accts, idxRets, mode]);
+  const span = shown.length > 1 ? { from: shown[0].date, to: shown.at(-1)!.date } : null;
+  const autoU = span ? autoUnit(span.from, span.to) : "M";
+  const u = unit ?? autoU;
+  const bars = useMemo(() => (shown.length > 1 ? buckets(shown, u) : []), [shown, u]);
+  const acctRows = useMemo(() => accts.map((a) => {
+    const l = perAcct[a.id] ?? [];
+    if (l.length < 2) return { a, ret: null, profit: null, start: null, end: null, flow: null };
+    return { a, ret: l.at(-1)!.ret, profit: l.at(-1)!.profit, start: l[0].total, end: l.at(-1)!.total, flow: l.slice(1).reduce((s, p) => s + p.flow, 0) };
+  }), [accts, perAcct]);
+  // 기간 중 새로 생긴 계좌는 합계 흐름에서 입금으로 잡히므로, 시작 평가액·순입출금은 계좌별 값을 더해 보여 줌
+  const sumStart = acctRows.reduce((s, r) => s + (r.start ?? 0), 0);
+  const sumFlow = acctRows.reduce((s, r) => s + (r.flow ?? 0), 0);
+  const fmtV = (v: number) => (mode === "ret" ? pct(v) : signed(v));
   const lastRet = combined.at(-1);
   const retColor = (v: number) => (v >= 0 ? "var(--bad)" : "var(--accent)");
 
@@ -332,6 +361,24 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {st && (
+          <div role="group" aria-label="기간" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <span className="help" style={{ margin: 0 }}>기간</span>
+            {(Object.keys(RANGE_LABEL) as Range[]).map((r) => (
+              <button key={r} aria-pressed={range === r} style={chip(range === r)}
+                onClick={() => (r === "CUSTOM" && !custom.from ? savePeriod(r, { from: fromDate || firstDate, to: custom.to }) : setRange(r))}>{RANGE_LABEL[r]}</button>
+            ))}
+            {range === "CUSTOM" && (
+              <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+                <input type="date" aria-label="시작일" value={custom.from} min={firstDate || undefined} max={custom.to || st.today} onChange={(e) => savePeriod("CUSTOM", { ...custom, from: e.target.value })} style={{ width: "auto", padding: "3px 6px", fontSize: 12 }} />
+                <span>~</span>
+                <input type="date" aria-label="끝일" value={custom.to} min={custom.from || undefined} max={st.today} onChange={(e) => savePeriod("CUSTOM", { ...custom, to: e.target.value })} style={{ width: "auto", padding: "3px 6px", fontSize: 12 }} />
+              </span>
+            )}
+            {span && <span className="help" style={{ margin: 0 }}>{span.from} ~ {span.to}</span>}
+          </div>
+        )}
+
         {!st ? <div className="card"><p className="help">불러오는 중…</p></div> : !all.length ? (
           <div className="card"><p className="help">계좌가 없습니다. <a href="/settings">설정</a>이나 <a href="/accounts">계좌</a>에서 추가하세요.</p></div>
         ) : !accts.length ? (
@@ -349,46 +396,21 @@ export default function DashboardPage() {
             </div>
 
             <div className="card">
-              <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>평가액 추이
-                <span role="group" aria-label="기간" style={{ marginLeft: "auto", display: "flex", gap: 4, fontWeight: 400 }}>
-                  {(["1M", "3M", "1Y", "ALL"] as const).map((r) => (
-                    <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}
-                      style={{ width: "auto", whiteSpace: "nowrap", padding: "4px 10px", fontSize: 12, ...(range === r ? { borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 600 } : {}) }}>
-                      {({ "1M": "1개월", "3M": "3개월", "1Y": "1년", ALL: "전체" } as const)[r]}
-                    </button>
-                  ))}
+              <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>기간 수익률·수익금
+                <Info>고른 기간 첫 기록을 0%·0원으로 맞춥니다. 수익률은 입금·출금 효과를 뺀 시간가중 수익률, 수익금은 평가액 변화에서 그 사이 입금·출금을 뺀 금액입니다. 점선은 S&amp;P 500(원화 환산)과 KOSPI입니다. 수익금 보기의 점선과 표의 &quot;같은 입출금이면 손익&quot;은 첫 평가액과 그 뒤 입금·출금을 같은 날 같은 금액으로 지수에 넣고 뺐다면 얻었을 손익입니다. 지수는 배당을 뺀 가격 지수라 조금 낮게 나옵니다.</Info>
+                <span role="group" aria-label="보기" style={{ marginLeft: "auto", display: "flex", gap: 4, fontWeight: 400 }}>
+                  <button aria-pressed={mode === "ret"} style={chip(mode === "ret")} onClick={() => setMode("ret")}>수익률</button>
+                  <button aria-pressed={mode === "profit"} style={chip(mode === "profit")} onClick={() => setMode("profit")}>수익금</button>
                 </span>
               </h2>
-              <div className="legend">{seriesKeys.map((k) => <span key={k}><i style={{ background: c.s[slotOf(k)], height: 8, width: 8, borderRadius: 2 }} />{seriesName(k)}</span>)}</div>
-              {trend.length < 2 ? <p className="help">기록이 쌓이면 그려집니다{lastDate ? ` (마지막 ${lastDate})` : ""}.</p> : (
-                <div style={{ height: 300 }}>
-                  <ResponsiveContainer>
-                    <AreaChart data={trend} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-                      <CartesianGrid stroke={c.grid} vertical={false} />
-                      <XAxis dataKey="date" {...axis} minTickGap={50} tickFormatter={(d: string) => d.slice(5)} />
-                      <YAxis {...axis} width={56} tickFormatter={short} />
-                      <Tooltip content={<Tip total />} />
-                      {seriesKeys.map((k) => (
-                        <Area key={k} dataKey={k} name={seriesName(k)} stackId="1" type="linear" stroke={c.surface} strokeWidth={2} fill={c.s[slotOf(k)]} fillOpacity={0.85} isAnimationActive={false} />
-                      ))}
-                    </AreaChart>
-                  </ResponsiveContainer>
+              {span && (
+                <div className="kpis" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 130px), 1fr))", margin: "4px 0 8px" }}>
+                  <div className="kpi"><div className="k">기간 수익률</div><div className="v" style={{ fontSize: 20, color: retColor(shown.at(-1)!.ret) }}>{pct(shown.at(-1)!.ret)}</div><div className="s">{compareRows[0]?.cagr != null ? `연평균 ${pct(compareRows[0].cagr)}` : `${span.from} ~ ${span.to}`}</div></div>
+                  <div className="kpi"><div className="k">기간 수익금</div><div className="v" style={{ fontSize: 20, color: retColor(shown.at(-1)!.profit) }}>{signed(shown.at(-1)!.profit)}</div><div className="s">입출금 뺀 금액</div></div>
+                  <div className="kpi"><div className="k">평가액</div><div className="v" style={{ fontSize: 20 }}>{short(shown.at(-1)!.total)}</div><div className="s">시작 {short(sumStart)}</div></div>
+                  <div className="kpi"><div className="k">순입출금</div><div className="v" style={{ fontSize: 20 }}>{sumFlow ? signed(sumFlow) : "없음"}</div><div className="s">기간 안</div></div>
                 </div>
               )}
-            </div>
-
-            <div className="card">
-              <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>누적 수익률
-                <Info>입금·출금 효과를 뺀 수익률입니다. 기간을 바꾸면 그 기간 첫날을 0%로 다시 맞춥니다. 점선은 같은 날을 0%로 맞춘 S&amp;P 500(원화 환산)과 KOSPI입니다. 지수는 배당을 뺀 가격 지수라 배당을 받는 계좌보다 조금 낮게 나옵니다. 표의 &quot;같은 입출금이면 손익&quot;은 첫 평가액과 그 뒤 입금·출금을 같은 날 같은 금액으로 지수에 넣고 뺐다면 얻었을 손익입니다.</Info>
-                <span role="group" aria-label="기간" style={{ marginLeft: "auto", display: "flex", gap: 4, fontWeight: 400 }}>
-                  {(["1M", "3M", "1Y", "ALL"] as const).map((r) => (
-                    <button key={r} aria-pressed={range === r} onClick={() => setRange(r)}
-                      style={{ width: "auto", whiteSpace: "nowrap", padding: "4px 10px", fontSize: 12, ...(range === r ? { borderColor: "var(--accent)", color: "var(--accent)", fontWeight: 600 } : {}) }}>
-                      {({ "1M": "1개월", "3M": "3개월", "1Y": "1년", ALL: "전체" } as const)[r]}
-                    </button>
-                  ))}
-                </span>
-              </h2>
               <div className="legend">
                 <span><i style={{ background: "var(--text)", height: 3, width: 14, borderRadius: 2 }} />{accts.length > 1 ? "고른 계좌 합계" : accts[0]?.name}</span>
                 {accts.length > 1 && accts.map((a) => <span key={a.id}><i style={{ background: c.s[a.slot], height: 8, width: 8, borderRadius: 2 }} />{a.name}</span>)}
@@ -402,9 +424,9 @@ export default function DashboardPage() {
                     <LineChart data={retChart} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
                       <CartesianGrid stroke={c.grid} vertical={false} />
                       <XAxis dataKey="date" {...axis} minTickGap={50} tickFormatter={(d: string) => d.slice(5)} />
-                      <YAxis {...axis} width={52} domain={["auto", "auto"]} tickFormatter={(v: number) => `${v.toFixed(0)}%`} />
+                      <YAxis {...axis} width={mode === "ret" ? 52 : 60} domain={["auto", "auto"]} tickFormatter={(v: number) => (mode === "ret" ? `${v.toFixed(0)}%` : short(v))} />
                       <ReferenceLine y={0} stroke={c.t3} />
-                      <Tooltip content={<Tip fmt={pct} />} />
+                      <Tooltip content={<Tip fmt={fmtV} />} />
                       {accts.length > 1 && accts.map((a) => (
                         <Line key={a.id} dataKey={a.id} name={a.name} stroke={c.s[a.slot]} strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
                       ))}
@@ -429,6 +451,78 @@ export default function DashboardPage() {
                     </tr>
                   ))}</tbody>
                 </table></div>
+              )}
+            </div>
+
+            {bars.length > 0 && (
+              <div className="card">
+                <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>{UNIT_LABEL[u]} {mode === "ret" ? "수익률" : "수익금"}
+                  <Info>구간마다 그 구간 마지막 기록을 앞 구간 마지막 기록과 견줍니다. 수익금은 입금·출금을 뺀 금액이고, 모두 더하면 기간 수익금과 같습니다.</Info>
+                  <span role="group" aria-label="구간" style={{ marginLeft: "auto", display: "flex", gap: 4, fontWeight: 400 }}>
+                    {(["D", "W", "M", "Y"] as const).map((k) => <button key={k} aria-pressed={u === k} style={chip(u === k)} onClick={() => setUnit(k === autoU ? null : k)}>{UNIT_LABEL[k].slice(0, 1)}</button>)}
+                  </span>
+                </h2>
+                <div style={{ height: 220 }}>
+                  <ResponsiveContainer>
+                    <BarChart data={bars.map((b) => ({ ...b, name: bucketName(b.key, u), v: mode === "ret" ? b.ret : b.profit, note: `${b.from} ~ ${b.to}${mode === "ret" ? ` · ${signed(b.profit)}` : ` · ${pct(b.ret)}`}` }))} margin={{ top: 16, right: 12, bottom: 0, left: 0 }}>
+                      <CartesianGrid stroke={c.grid} vertical={false} />
+                      <XAxis dataKey="name" {...axis} minTickGap={8} />
+                      <YAxis {...axis} width={mode === "ret" ? 52 : 60} tickFormatter={(v: number) => (mode === "ret" ? `${v.toFixed(0)}%` : short(v))} />
+                      <ReferenceLine y={0} stroke={c.t3} />
+                      <Tooltip content={<BarTip fmt={fmtV} />} cursor={{ fill: c.grid }} />
+                      <Bar dataKey="v" name={mode === "ret" ? "수익률" : "수익금"} radius={3} isAnimationActive={false}>
+                        {bars.map((b) => <Cell key={b.key} fill={(mode === "ret" ? b.ret : b.profit) >= 0 ? c.up : c.down} />)}
+                        {bars.length <= 16 && <LabelList dataKey="v" position="top" formatter={(v: any) => (mode === "ret" ? `${Number(v).toFixed(1)}` : short(Number(v)))} style={{ fill: c.t2, fontSize: 10 }} />}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                {accts.length > 1 && (
+                  <div className="tablewrap" style={{ marginTop: 8 }}><table>
+                    <thead><tr><th>계좌 ({span!.from} ~ {span!.to})</th><th style={{ textAlign: "right" }}>수익률</th><th style={{ textAlign: "right" }}>수익금</th><th style={{ textAlign: "right" }}>시작 평가액</th><th style={{ textAlign: "right" }}>끝 평가액</th><th style={{ textAlign: "right" }}>순입출금</th></tr></thead>
+                    <tbody>
+                      {acctRows.map((r) => (
+                        <tr key={r.a.id}>
+                          <td><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: c.s[r.a.slot], marginRight: 6 }} />{r.a.name}</td>
+                          <td style={{ textAlign: "right", color: r.ret != null ? retColor(r.ret) : undefined }}>{r.ret != null ? pct(r.ret) : "–"}</td>
+                          <td style={{ textAlign: "right", color: r.profit != null ? retColor(r.profit) : undefined }}>{r.profit != null ? signed(r.profit) : "–"}</td>
+                          <td style={{ textAlign: "right" }}>{r.start != null ? won(r.start) : "–"}</td>
+                          <td style={{ textAlign: "right" }}>{r.end != null ? won(r.end) : "–"}</td>
+                          <td style={{ textAlign: "right" }}>{r.flow ? signed(r.flow) : "–"}</td>
+                        </tr>
+                      ))}
+                      <tr style={{ fontWeight: 600 }}>
+                        <td>합계</td>
+                        <td style={{ textAlign: "right", color: retColor(shown.at(-1)!.ret) }}>{pct(shown.at(-1)!.ret)}</td>
+                        <td style={{ textAlign: "right", color: retColor(shown.at(-1)!.profit) }}>{signed(shown.at(-1)!.profit)}</td>
+                        <td style={{ textAlign: "right" }}>{won(sumStart)}</td>
+                        <td style={{ textAlign: "right" }}>{won(shown.at(-1)!.total)}</td>
+                        <td style={{ textAlign: "right" }}>{sumFlow ? signed(sumFlow) : "–"}</td>
+                      </tr>
+                    </tbody>
+                  </table></div>
+                )}
+              </div>
+            )}
+
+            <div className="card">
+              <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>평가액 추이
+              </h2>
+              <div className="legend">{seriesKeys.map((k) => <span key={k}><i style={{ background: c.s[slotOf(k)], height: 8, width: 8, borderRadius: 2 }} />{seriesName(k)}</span>)}</div>
+              {trend.length < 2 ? <p className="help">기록이 쌓이면 그려집니다{lastDate ? ` (마지막 ${lastDate})` : ""}.</p> : (
+                <div style={{ height: 300 }}>
+                  <ResponsiveContainer>
+                    <AreaChart data={trend} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+                      <CartesianGrid stroke={c.grid} vertical={false} />
+                      <XAxis dataKey="date" {...axis} minTickGap={50} tickFormatter={(d: string) => d.slice(5)} />
+                      <YAxis {...axis} width={56} tickFormatter={short} />
+                      <Tooltip content={<Tip total />} />
+                      {seriesKeys.map((k) => (
+                        <Area key={k} dataKey={k} name={seriesName(k)} stackId="1" type="linear" stroke={c.surface} strokeWidth={2} fill={c.s[slotOf(k)]} fillOpacity={0.85} isAnimationActive={false} />
+                      ))}
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
               )}
             </div>
 
