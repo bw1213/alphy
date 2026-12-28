@@ -88,6 +88,12 @@ describe("체결 기록", () => {
     expect(loadTrades("owner", env)).toHaveLength(0);
   });
 
+  it("매수 수수료는 평균단가에 넣지 않고 예수금에서만 뺌 (증권사 평균단가와 같게)", () => {
+    const a = applyTrade(account(), { ticker: "423160", side: "buy", qty: 11, price: 110_947, fee: 610 });
+    expect(a.positions[0]).toMatchObject({ qty: 11, avgPrice: 110_947 });
+    expect(a.cash).toBe(1_000_000 - 11 * 110_947 - 610);
+  });
+
   it("전부 팔면 보유에서 빠지고, 되돌리면 평균단가도 돌아옴", () => {
     const a = account({ positions: [{ ticker: "069500", qty: 3, avgPrice: 40000 }] } as any);
     const sold = applyTrade(a, { ticker: "069500", side: "sell", qty: 3, price: 41000, fee: 0 });

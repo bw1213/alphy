@@ -171,7 +171,7 @@ export function applyTrade(a: ManualAccount, t: Pick<ManualTrade, "ticker" | "na
   if (t.side === "buy") {
     if (!pos) { pos = { ticker: t.ticker, ...(t.name ? { name: t.name } : {}), qty: 0, avgPrice: 0 }; positions.push(pos); }
     const q = pos.qty + t.qty;
-    pos.avgPrice = (pos.avgPrice * pos.qty + amount + t.fee) / q;
+    pos.avgPrice = (pos.avgPrice * pos.qty + amount) / q;
     pos.qty = q;
     cash -= amount + t.fee;
   } else {
