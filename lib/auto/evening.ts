@@ -177,6 +177,9 @@ export function parkTicker(tickers: string[], data: Bars, divs?: DividendData, l
 const BAND = 0.02;
 const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 
+// 판 돈이 결제·환전되기까지 며칠은 현금이 안 보일 수 있어, 그 뒤에만 계좌 현금으로 살 수 있는 만큼으로 줄임
+const CASH_CAP_RETRY = 5;
+
 export async function runEvening(plan: AutoPlan, trigger: EveningReport["trigger"], deps: EveningDeps = {}): Promise<EveningReport> {
   const now = deps.now ?? Date.now();
   const k = kst(now);
@@ -351,12 +354,16 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
     }
   }
   if (!man && deps.unfinished?.length) {
-    for (const u of deps.unfinished) {
+    for (const u of [...deps.unfinished].sort((a, b) => (a.side === b.side ? 0 : a.side === "sell" ? -1 : 1))) {
       const o = r.orders.find((x) => x.ticker === u.ticker && x.side === u.side);
       if (o) { o.retry = u.retry + 1; o.note = `${o.note ? `${o.note} · ` : ""}지난번에 못 한 주문 다시 (${u.retry + 1}번째)`; continue; }
       if (due || (park && u.ticker === park && u.side === "buy")) continue;
       const px = close(u.ticker);
-      const qty = u.side === "sell" ? Math.min(u.qty, cur(u.ticker)) : u.qty;
+      let qty = u.side === "sell" ? Math.min(u.qty, cur(u.ticker)) : u.qty;
+      if (u.side === "buy" && u.retry >= CASH_CAP_RETRY && r.accountCash != null) {
+        const sells = r.orders.reduce((a, o) => a + (o.side === "sell" ? o.amount : -o.amount), 0);
+        qty = Math.min(qty, Math.max(0, Math.floor((r.accountCash + sells) / (px * 1.01))));
+      }
       if (!(px > 0) || !(qty > 0)) continue;
       const c = cur(u.ticker);
       r.orders.push({ ticker: u.ticker, name: name(u.ticker), side: u.side, qty, price: px, amount: qty * px, curQty: c, targetQty: u.side === "buy" ? c + qty : c - qty,
