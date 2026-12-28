@@ -154,6 +154,22 @@ describe("점검 내용", () => {
     expect(out.request.backfill).toBe(true);
   });
 
+  it("fixedFx: 미국 종목을 마지막 날 환율 하나로 환산해 환율 변동을 뺌", async () => {
+    const usLoad = async (r: DataRequest) => {
+      const d = await fakeLoad({ ...r, tickers: ["SPY"] });
+      const dates = d.data.SPY.map((b) => b.date);
+      const fx = dates.map((date, i) => ({ date, close: 1000 + (500 * i) / (dates.length - 1) }));
+      const data = { SPY: dates.map((date, i) => ({ date, open: 100 * fx[i].close, high: 100 * fx[i].close, low: 100 * fx[i].close, close: 100 * fx[i].close, volume: 1e6 })) };
+      return { ...d, data, fx };
+    };
+    const q = { cycle: defaultCycleSpec(), tickers: ["SPY"], start: "2023-01-02", end: "2024-12-30", source: "synthetic" as const };
+    const krw = await backtestReport(q, env, usLoad);
+    const usd = await backtestReport({ ...q, fixedFx: true }, env, usLoad);
+    expect(krw.buyAndHold!.totalReturn).toBeGreaterThan(0.2);
+    expect(Math.abs(usd.buyAndHold!.totalReturn)).toBeLessThan(0.02);
+    expect(usd.request.fixedFx).toBe(true);
+  });
+
   it("rebalance·costs 덮어쓰기", async () => {
     const q = { strategy: "rotation_plus", start: "2023-01-02", end: "2024-12-30", source: "synthetic" as const };
     const base = await backtestReport(q, env, fakeLoad);

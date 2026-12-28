@@ -11,7 +11,7 @@
  */
 import fs from "fs";
 import path from "path";
-import { normalizeTicker } from "../data/market";
+import { isUsTicker, normalizeTicker } from "../data/market";
 import { loadData, type DataRequest, type DataResponse } from "../data/server";
 import { staleWarnings } from "../data/stale";
 import { holdTickers, runBuyAndHold } from "../engine/buyhold";
@@ -213,6 +213,24 @@ export interface DiagBacktestRequest {
   trades?: number;
   /** 상장 전 기간을 지수로 채우기 (화면의 같은 옵션, 모든 종목 자동 대용) */
   backfill?: boolean;
+  /** 환율 변동 빼기: 미국 종목·배당·S&P 500 을 마지막 날 환율 하나로 원화 환산 (달러 기준 수익률과 같음) */
+  fixedFx?: boolean;
+}
+
+function fixFx(d: DataResponse): DataResponse {
+  const fx = d.fx;
+  if (!fx?.length) return d;
+  const fixed = fx[fx.length - 1].close;
+  const at = (date: string) => {
+    let lo = 0, hi = fx.length - 1, k = 0;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (fx[m].date <= date) { k = m; lo = m + 1; } else hi = m - 1; }
+    return fixed / fx[k].close;
+  };
+  const data = Object.fromEntries(Object.entries(d.data).map(([t, bars]) => [t, isUsTicker(t)
+    ? bars.map((b) => { const r = at(b.date); return { ...b, open: b.open * r, high: b.high * r, low: b.low * r, close: b.close * r }; }) : bars]));
+  const dividends = d.dividends && Object.fromEntries(Object.entries(d.dividends).map(([t, xs]) => [t, isUsTicker(t) ? xs.map((x) => ({ ...x, amount: x.amount * at(x.date) })) : xs]));
+  const indices = d.indices?.map((x) => x.key === "sp500" ? { ...x, bars: x.bars.map((b) => ({ ...b, close: b.close * at(b.date) })) } : x);
+  return { ...d, data, ...(dividends ? { dividends } : {}), ...(indices ? { indices } : {}), warnings: [...d.warnings, `환율 변동 뺌: 미국 종목·배당·S&P 500 을 ${fx[fx.length - 1].date} 환율 ${fixed.toFixed(1)}원 하나로 환산했습니다.`] };
 }
 
 interface Prepared { label: string; kind: string; fn: (ctx: any, p: Params) => any; p: Params; warmup: number; rebalance: Rebalance; stopLoss: number | null; takeProfit: number | null; needsTickers: boolean }
@@ -271,7 +289,8 @@ export async function backtestReport(r: DiagBacktestRequest, e: Env = process.en
   const useDiv = r.dividends !== false;
   const divTax = dividendTaxFn(Number.isFinite(Number(r.dividendTax)) && r.dividendTax != null ? Number(r.dividendTax) / 100 : KR_DIVIDEND_TAX);
   const loadStart = minusDays(start, Math.max(400, Math.ceil(st.warmup * 1.5) + 30));
-  const d = await load({ source, start: loadStart, end, tickers: tickers.length ? tickers : undefined, universeSize, dividends: useDiv, backfill: r.backfill === true ? { "*": "auto" } : null });
+  const loaded = await load({ source, start: loadStart, end, tickers: tickers.length ? tickers : undefined, universeSize, dividends: useDiv, backfill: r.backfill === true ? { "*": "auto" } : null });
+  const d = r.fixedFx === true ? fixFx(loaded) : loaded;
   const div = useDiv ? { dividends: d.dividends, dividendTax: divTax } : {};
   const pct = (v: unknown, dflt: number) => (Number.isFinite(Number(v)) && v != null && Number(v) >= 0 && Number(v) <= 5 ? Number(v) : dflt) / 100;
   const oc = r.costs ?? {};
@@ -301,7 +320,7 @@ export async function backtestReport(r: DiagBacktestRequest, e: Env = process.en
   const monthlyEquity = res.equity.filter((x, i) => i === res.equity.length - 1 || x.date.slice(0, 7) !== res.equity[i + 1].date.slice(0, 7))
     .map((x) => ({ date: x.date, equity: Math.round(x.equity), cash: Math.round(x.cash), invested: Math.round(x.invested) }));
   return {
-    request: { strategy: st.label, kind: st.kind, params: st.p, source, tickers, universeSize: tickers.length ? undefined : universeSize, start, end, cash, monthly, rebalance, costs, dividends: useDiv, backfill: r.backfill === true },
+    request: { strategy: st.label, kind: st.kind, params: st.p, source, tickers, universeSize: tickers.length ? undefined : universeSize, start, end, cash, monthly, rebalance, costs, dividends: useDiv, backfill: r.backfill === true, fixedFx: r.fixedFx === true },
     data: Object.fromEntries(Object.entries(d.data).slice(0, 20).map(([t, b]) => [t, { first: b[0]?.date ?? null, last: b.at(-1)?.date ?? null, count: b.length }])),
     summary: {
       start: s.start, end: s.end, initial: s.initial, final: s.final, deposits: s.deposits, contributed: s.contributed,
