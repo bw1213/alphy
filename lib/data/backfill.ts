@@ -92,6 +92,7 @@ export const KNOWN: Record<string, BackfillSpec> = {
   UDOW: C(["DIA", "^DJI"], 3, 0.95), DDM: C(["DIA", "^DJI"], 2, 0.95), SDOW: C(["DIA", "^DJI"], -3, 0.95),
   TECL: C(["XLK"], 3, 0.94), FAS: C(["XLF"], 3, 0.93), UGL: C(AU, 2, 0.95), AGQ: C(AG, 2, 0.95),
   EEM: C(["VEIEX"], 1, 0.7), EDC: C(["EEM", "VEIEX"], 3, 1.08), EET: C(["EEM", "VEIEX"], 2, 0.95),
+  KORU: C(["EWY"], 3, 1.3), BIL: C(["RATE:US"], 1, 0.14), SGOV: C(["RATE:US"], 1, 0.09), SHV: C(["RATE:US"], 1, 0.15),
   ERX: C(["XLE"], 2, 0.95), VNQ: C(["VGSIX"], 1, 0.13), DRN: C(["VNQ", "VGSIX"], 3, 0.99),
   // 한국
   "069500": C(["^KS11"], 1, 0.15), "102110": C(K200, 1, 0.05), "498400": C(K200, 1, 0.39),

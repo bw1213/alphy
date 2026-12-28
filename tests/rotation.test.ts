@@ -93,6 +93,15 @@ describe("모멘텀 회전 (조절 많은 버전)", () => {
     const all = firstBuys(run("rotation_plus", { CASH: walk(0.0001, 0), DOWN: walk(-0.002, 0.01) }, { ...p, park: 1 }));
     expect(all.CASH).toBeCloseTo(1, 1);
   });
+  it("park 2: 환율로 3%를 넘게 출렁이는 달러 단기채도 가장 덜 출렁이면 남는 현금을 받음", () => {
+    const fxCash = walk(0.0002, 0.004);
+    const p = { ...defaults("rotation_plus"), topK: 2 };
+    const two = { CASH: fxCash, DOWN: walk(-0.002, 0.01) };
+    expect(firstBuys(run("rotation_plus", two, { ...p, park: 1 })).CASH).toBeCloseTo(0.5, 1);
+    expect(firstBuys(run("rotation_plus", two, { ...p, park: 2 })).CASH).toBeCloseTo(1, 1);
+    const wild = { UP: walk(0.003, 0.02), DOWN: walk(-0.002, 0.02) };
+    expect(firstBuys(run("rotation_plus", wild, { ...p, park: 2 }))).toEqual(firstBuys(run("rotation_plus", wild, p)));
+  });
   it("금리 ETF가 분배락으로 뚝 떨어져도 남는 현금을 받음", () => {
     const p = { ...defaults("rotation_plus"), park: 1 };
     const signal = 252, ex = signal - 10;

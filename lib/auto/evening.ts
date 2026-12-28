@@ -152,8 +152,8 @@ export function padTrailing(data: Bars, maxDays = 7): Bars {
   return out;
 }
 
-/** 전략 종목 중 거의 안 출렁이는 종목(최근 60일 분배금 포함 변동성 연 3% 미만, rotation_plus park 와 같은 기준) */
-export function parkTicker(tickers: string[], data: Bars, divs?: DividendData): string | null {
+/** 전략 종목 중 거의 안 출렁이는 종목(최근 60일 분배금 포함 변동성 연 3% 미만, lowest 면 20% 미만 중 가장 낮은 것. rotation_plus park 와 같은 기준) */
+export function parkTicker(tickers: string[], data: Bars, divs?: DividendData, lowest = false): string | null {
   let best: string | null = null, bestV = Infinity;
   for (const t of tickers) {
     const b = data[t];
@@ -168,7 +168,7 @@ export function parkTicker(tickers: string[], data: Bars, divs?: DividendData): 
     if (r.length < 20) continue;
     const m = r.reduce((a, x) => a + x, 0) / r.length;
     const v = Math.sqrt(r.reduce((a, x) => a + (x - m) ** 2, 0) / (r.length - 1)) * Math.sqrt(252);
-    if (v > 0 && v < 0.03 && v < bestV) { best = t; bestV = v; }
+    if (v > 0 && v < (lowest ? 0.2 : 0.03) && v < bestV) { best = t; bestV = v; }
   }
   return best;
 }
@@ -325,7 +325,7 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
 
   // 리밸런싱 날 남는 비중과 그 사이에 생긴 현금(입금·분배금·1주 단위로 남은 돈)을 금리 ETF에
   const park = sig && parkOn(plan) && planKind(plan) !== "cycle" && st.rebalance !== "D" && plan.tickers.length
-    ? parkTicker(plan.tickers, d.data, d.dividends) : null;
+    ? parkTicker(plan.tickers, d.data, d.dividends, st.p?.park === 2) : null;
   if (park) r.park = park;
 
   if (base != null && sig) {

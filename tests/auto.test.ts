@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { needsAfterCloseRefresh } from "@/lib/data/server";
 import type { DataRequest, DataResponse } from "@/lib/data/server";
 import type { Bar } from "@/lib/engine/types";
-import { formatReport, runEvening } from "@/lib/auto/evening";
+import { formatReport, parkTicker, runEvening } from "@/lib/auto/evening";
 import { appendLog, cleanPlan, loadLog, loadPlan, savePlan, type AutoPlan } from "@/lib/auto/store";
 import { eveningDue } from "@/lib/auto/scheduler";
 import { loadNotify, newLinkCode, notify, verifyLink } from "@/lib/auto/telegram";
@@ -450,3 +450,13 @@ function STRATEGIES_FOR_TEST(): SavedStrategy {
   const b = STRATEGIES.find((s) => s.id === "rotation_plus")!;
   return { name: "회전", code: b.code, params: JSON.stringify(Object.fromEntries(b.params.map((x) => [x.key, x.default]))), rebalance: "M", stopLoss: "", takeProfit: "", warmup: 253 };
 }
+
+describe("parkTicker", () => {
+  const bars = (wig: number): Bar[] => Array.from({ length: 80 }, (_, i) => { const c = 100 * (1 + (i % 2 ? wig : -wig)); return { date: `2026-01-${String(i).padStart(3, "0")}`, open: c, high: c, low: c, close: c, volume: 1 }; });
+  it("lowest 면 3%를 넘어도 20% 미만 중 가장 덜 출렁이는 종목", () => {
+    const data = { BIL: bars(0.004), TMF: bars(0.03), UGL: bars(0.02) };
+    expect(parkTicker(["BIL", "TMF", "UGL"], data)).toBeNull();
+    expect(parkTicker(["BIL", "TMF", "UGL"], data, undefined, true)).toBe("BIL");
+    expect(parkTicker(["TMF", "UGL"], data, undefined, true)).toBeNull();
+  });
+});
