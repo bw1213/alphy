@@ -257,7 +257,7 @@ export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: 
           ))}</tbody>
         </table></div>
       )}
-      {d.log.length > 0 && <ul className="help" style={{ margin: "6px 0 0", paddingLeft: 18 }}>{d.log.slice(-8).map((l, i) => <li key={i}>{l}</li>)}</ul>}
+      {d.log.length > 0 && <ul className="help" style={{ margin: "6px 0 0", paddingLeft: 18, overflowWrap: "anywhere" }}>{d.log.slice(-8).map((l, i) => <li key={i}>{l.replace(/ \(주문번호 [^)]*\)/, "")}</li>)}</ul>}
     </details>
   );
 
@@ -427,7 +427,7 @@ export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: 
                     ))}</tbody>
                   </table></div>
                 )}
-                {d.log.length > 0 && <ul className="help" style={{ margin: "6px 0 0", paddingLeft: 18 }}>{d.log.slice(-8).map((l, i) => <li key={i}>{l}</li>)}</ul>}
+                {d.log.length > 0 && <ul className="help" style={{ margin: "6px 0 0", paddingLeft: 18, overflowWrap: "anywhere" }}>{d.log.slice(-8).map((l, i) => <li key={i}>{l.replace(/ \(주문번호 [^)]*\)/, "")}</li>)}</ul>}
               </details>
             ))}
           </div>
