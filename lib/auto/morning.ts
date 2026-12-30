@@ -6,7 +6,7 @@ import { checkOrderLimit } from "../kis/limits";
 import { acctFile, KIS_ID, OWNER_ID, userFile, writeUserFile } from "../settings/userdir";
 import type { EveningReport, Unfinished } from "./evening";
 import { REAL_NOT_CONFIRMED, type AutoPlan } from "./store";
-import { minusDays } from "./time";
+import { kst, minusDays } from "./time";
 import { clockOf, isMixed, krSession, marketOf, reportMarkets, US_SESSION, type Market } from "./session";
 import { sessionOn } from "./calendar";
 import { prevTradingDay } from "../market/holidays";
@@ -114,10 +114,10 @@ async function placeOne(it: MorningItem, b: Broker, d: MorningDay, now: number, 
     const res = await b.place({ code: it.ticker, side: it.side, qty: it.qty, type: "market" });
     if (b.env === "real") { try { lim.addUsage?.(amount); } catch { } }
     Object.assign(it, { status: "placed", orderNo: res.orderNo, orgNo: res.orgNo, placedAt: new Date(now).toISOString() });
-    d.log.push(`${hhmm(now, d.market)} ${it.side === "buy" ? "매수" : "매도"} ${withCode(it.name, it.ticker)} ${it.qty}주 ${d.market === "US" ? "지정가(현재가 ±1%)" : it.side === "buy" ? "지정가(현재가 +1%)" : "시장가"} 주문`);
+    d.log.push(`${kst(now).hm} ${it.side === "buy" ? "매수" : "매도"} ${withCode(it.name, it.ticker)} ${it.qty}주 ${d.market === "US" ? "지정가(현재가 ±1%)" : it.side === "buy" ? "지정가(현재가 +1%)" : "시장가"} 주문`);
   } catch (err) {
     Object.assign(it, { status: "failed", error: (err as Error).message });
-    d.log.push(`${hhmm(now, d.market)} ${withCode(it.name, it.ticker)} 주문 실패: ${(err as Error).message}`);
+    d.log.push(`${kst(now).hm} ${withCode(it.name, it.ticker)} 주문 실패: ${(err as Error).message}`);
   }
 }
 
@@ -129,7 +129,7 @@ export const HOLIDAY = "오늘은 휴장일입니다.";
 export async function morningStart(plan: AutoPlan, log: EveningReport[], b: Broker, now: number, lim: MorningLimits = {}, market: Market = "KR", days: MorningDay[] = []): Promise<MorningDay> {
   const today = clockOf(market, now).date;
   const d: MorningDay = { date: today, label: plan.label, env: b.env, ...(market === "US" ? { market } : {}), phase: "placed", items: [], log: [] };
-  const skip = (reason: string): MorningDay => ({ ...d, phase: "skipped", reason, log: [`${hhmm(now, d.market)} ${reason}`] });
+  const skip = (reason: string): MorningDay => ({ ...d, phase: "skipped", reason, log: [`${kst(now).hm} ${reason}`] });
   if (!plan.enabled) return skip("운용이 꺼져 있습니다.");
   let open: boolean | null = null;
   try { open = await b.openDay(today); } catch { }
@@ -145,12 +145,12 @@ export async function morningStart(plan: AutoPlan, log: EveningReport[], b: Brok
   d.reportDate = report.runDate;
   d.reportData = report.dataDate;
   const orders = report.orders.filter((o) => reportMarkets(report).length < 2 || marketOf(o.ticker) === market);
-  if (!orders.length) return { ...d, phase: "done", reason: "주문 없음", log: [`${hhmm(now, d.market)} 오늘은 주문할 것이 없습니다 (${report.runDate} 계산).`] };
+  if (!orders.length) return { ...d, phase: "done", reason: "주문 없음", log: [`${kst(now).hm} 오늘은 주문할 것이 없습니다 (${report.runDate} 계산).`] };
   if (b.manualOnly) {
     const list = orders.map((o) => `${o.side === "buy" ? "매수" : "매도"} ${withCode(o.name, o.ticker)} ${o.qty}주`).join(", ");
     const reason = `${b.manualOnly} 직접 매매하세요: ${list}`;
     const items = orders.map((o): MorningItem => ({ ticker: o.ticker, name: o.name, side: o.side, planned: o.qty, qty: o.qty, status: "skipped", filledQty: 0, avgPrice: 0, price: o.price, note: o.note, error: "직접 매매" }));
-    return { ...d, phase: "skipped", reason, items, log: [`${hhmm(now, d.market)} ${reason}`] };
+    return { ...d, phase: "skipped", reason, items, log: [`${kst(now).hm} ${reason}`] };
   }
 
   const bal = await b.balance();
@@ -170,11 +170,11 @@ export async function morningStart(plan: AutoPlan, log: EveningReport[], b: Brok
   if (buys.length) {
     const need = buys.reduce((a, x) => a + x.qty * x.price * (1 + BUY_GAP), 0);
     let cash = 0;
-    try { cash = await b.buyable(buys[0].ticker, buys[0].price); } catch (err) { d.log.push(`${hhmm(now, d.market)} 주문 가능 금액 조회 실패: ${(err as Error).message}`); }
+    try { cash = await b.buyable(buys[0].ticker, buys[0].price); } catch (err) { d.log.push(`${kst(now).hm} 주문 가능 금액 조회 실패: ${(err as Error).message}`); }
     if (cash >= need) for (const it of buys) await placeOne(it, b, d, now, lim);
     else {
       d.phase = "buying";
-      d.log.push(`${hhmm(now, d.market)} 매수에 필요한 약 ${won(need)} 중 지금 ${won(cash)}만 있어 매도 체결 뒤 매수합니다.`);
+      d.log.push(`${kst(now).hm} 매수에 필요한 약 ${won(need)} 중 지금 ${won(cash)}만 있어 매도 체결 뒤 매수합니다.`);
     }
   }
   if (d.items.every((x) => FINAL.includes(x.status))) d.phase = "done";
@@ -198,14 +198,14 @@ export function applyFills(d: { items: Pick<MorningItem, "orderNo" | "orgNo" | "
 
 export async function morningFollow(d: MorningDay, b: Broker, now: number, cutoff: string, lim: MorningLimits = {}): Promise<MorningDay> {
   if (!["placed", "buying"].includes(d.phase)) return d;
-  const hm = hhmm(now, d.market);
+  const hm = hhmm(now, d.market), at = kst(now).hm;
   d.lastCheck = now;
   if (d.items.some((x) => x.orderNo)) {
     try {
       applyFills(d, await b.orders(d.date));
       for (const it of d.items) delete it.fillUnknown;
     } catch (err) {
-      d.log.push(`${hm} 체결 조회 실패: ${(err as Error).message}`);
+      d.log.push(`${at} 체결 조회 실패: ${(err as Error).message}`);
       for (const it of d.items) if (it.orderNo && ["placed", "partial"].includes(it.status)) it.fillUnknown = true;
     }
   }
@@ -215,11 +215,11 @@ export async function morningFollow(d: MorningDay, b: Broker, now: number, cutof
     if (!sellsOpen || hm >= buyBy) {
       const waiting = d.items.filter((x) => x.side === "buy" && x.status === "waiting");
       let cash = 0;
-      try { cash = waiting.length ? await b.buyable(waiting[0].ticker, waiting[0].price) : 0; } catch (err) { d.log.push(`${hm} 주문 가능 금액 조회 실패: ${(err as Error).message}`); }
+      try { cash = waiting.length ? await b.buyable(waiting[0].ticker, waiting[0].price) : 0; } catch (err) { d.log.push(`${at} 주문 가능 금액 조회 실패: ${(err as Error).message}`); }
       for (const it of waiting) {
         const unit = it.price * (1 + BUY_GAP);
         const q = Math.min(it.qty, Math.floor(cash / unit));
-        if (q <= 0) { it.status = "skipped"; it.error = `현금이 모자랍니다 (주문 가능 ${won(cash)}).`; d.log.push(`${hm} ${withCode(it.name, it.ticker)} 매수 건너뜀: 현금 부족`); continue; }
+        if (q <= 0) { it.status = "skipped"; it.error = `현금이 모자랍니다 (주문 가능 ${won(cash)}).`; d.log.push(`${at} ${withCode(it.name, it.ticker)} 매수 건너뜀: 현금 부족`); continue; }
         if (q < it.qty) it.note = `${it.note ? it.note + " · " : ""}현금 부족으로 ${it.qty}주 중 ${q}주`;
         it.qty = q;
         cash -= q * unit;
@@ -235,8 +235,8 @@ export async function morningFollow(d: MorningDay, b: Broker, now: number, cutof
         try {
           await b.cancel({ orderNo: it.orderNo, orgNo: it.orgNo ?? "" });
           it.status = it.filledQty > 0 ? "partial" : "cancelled";
-          d.log.push(`${hm} ${withCode(it.name, it.ticker)} 미체결 ${it.qty - it.filledQty}주 취소`);
-        } catch (err) { d.log.push(`${hm} ${withCode(it.name, it.ticker)} 취소 실패: ${(err as Error).message}`); }
+          d.log.push(`${at} ${withCode(it.name, it.ticker)} 미체결 ${it.qty - it.filledQty}주 취소`);
+        } catch (err) { d.log.push(`${at} ${withCode(it.name, it.ticker)} 취소 실패: ${(err as Error).message}`); }
       }
     }
     d.phase = "done";
@@ -246,12 +246,12 @@ export async function morningFollow(d: MorningDay, b: Broker, now: number, cutof
 }
 
 export async function stopDay(d: MorningDay, b: Broker, now: number): Promise<MorningDay> {
-  const hm = hhmm(now, d.market);
+  const hm = hhmm(now, d.market), at = kst(now).hm;
   for (const it of d.items) {
     if (it.status === "waiting") { it.status = "skipped"; it.error = "긴급 정지"; continue; }
     if ((it.status === "placed" || it.status === "partial") && it.orderNo) {
-      try { await b.cancel({ orderNo: it.orderNo, orgNo: it.orgNo ?? "" }); it.status = it.filledQty > 0 ? "partial" : "cancelled"; d.log.push(`${hm} 긴급 정지: ${withCode(it.name, it.ticker)} 취소`); }
-      catch (err) { d.log.push(`${hm} 긴급 정지: ${withCode(it.name, it.ticker)} 취소 실패 ${(err as Error).message}`); }
+      try { await b.cancel({ orderNo: it.orderNo, orgNo: it.orgNo ?? "" }); it.status = it.filledQty > 0 ? "partial" : "cancelled"; d.log.push(`${at} 긴급 정지: ${withCode(it.name, it.ticker)} 취소`); }
+      catch (err) { d.log.push(`${at} 긴급 정지: ${withCode(it.name, it.ticker)} 취소 실패 ${(err as Error).message}`); }
     }
   }
   d.phase = "stopped";

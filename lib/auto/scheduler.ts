@@ -104,13 +104,13 @@ export async function morningFor(u: User, now: number, e: Env = process.env, mar
     const tries = (d?.startTries ?? 0) + 1;
     const prevLog = d?.log ?? [];
     // 먼저 "시작함"을 적어 두어 같은 날 두 번 주문하지 않게
-    saveDay({ date: k.date, label: plan.label, env: b.env, ...mk, phase: "placed", items: [], log: [...prevLog, `${k.hm} 시작`] }, u.id, e, acct);
+    saveDay({ date: k.date, label: plan.label, env: b.env, ...mk, phase: "placed", items: [], log: [...prevLog, `${kst(now).hm} 시작`] }, u.id, e, acct);
     let failed = false;
     try { d = await morningStart(plan, loadLog(u.id, e, acct), b, now, limitsFor(u, e, acct), market, Object.values(loadDays(u.id, e, acct))); }
     catch (err) {
       failed = true;
       const msg = `시작 실패: ${(err as Error).message}`;
-      d = { date: k.date, label: plan.label, env: b.env, ...mk, phase: "skipped", items: [], reason: msg, startTries: tries, lastCheck: now, log: [...prevLog, `${k.hm} ${msg}`] };
+      d = { date: k.date, label: plan.label, env: b.env, ...mk, phase: "skipped", items: [], reason: msg, startTries: tries, lastCheck: now, log: [...prevLog, `${kst(now).hm} ${msg}`] };
     }
     if (prevLog.length && !failed) d.log = [...prevLog, ...d.log];
     saveDay(d, u.id, e, acct);
@@ -174,7 +174,7 @@ export async function intradayFor(u: User, now: number, e: Env = process.env, ma
   }
   if (d.done || (d.market ?? "KR") !== market) return;
   if (!plan?.enabled && !d.sells.some((s) => s.orderNo && !s.told)) {
-    d = { ...d, done: true, reason: "운용이 꺼져 감시를 멈췄습니다.", log: [...d.log, `${k.hm} 운용이 꺼져 감시를 멈춤`] };
+    d = { ...d, done: true, reason: "운용이 꺼져 감시를 멈췄습니다.", log: [...d.log, `${kst(now).hm} 운용이 꺼져 감시를 멈춤`] };
     saveIntradayDay(d, u.id, e, acct);
     return;
   }
