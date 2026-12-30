@@ -8,6 +8,7 @@ import { notify } from "../auto/telegram";
 import { planMarket } from "../auto/session";
 import { kst } from "../auto/time";
 import { loadHistory } from "./value";
+import { withCum } from "../accounts/ledgerStore";
 import { appendManualLog, loadAccounts, loadManualLog, type ManualAccount } from "./store";
 
 type Env = Record<string, string | undefined>;
@@ -43,6 +44,7 @@ export async function manualEveningFor(user: string, trigger: EveningReport["tri
       ? (logs[a.id] ?? []).find((x) => x.status === "ok" && x.label === a.plan!.label && !(a.plan!.updatedAt > x.ranAt))?.dataDate : undefined;
     const r = (await runManual(a, trigger, { env: e, prevDataDate, load: opts.load, now: opts.now, user }))!;
     appendManualLog(a.id, r, user, e);
+    withCum(r, user, a.id, e);
     out.reports[a.id] = r;
     if (r.status === "error") out.fail++; else out.ok++;
     if (opts.notify !== false && r.status !== "holiday") {

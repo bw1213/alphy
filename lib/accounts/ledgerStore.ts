@@ -14,7 +14,8 @@ import { OWNER_ID, userFile, writeUserFile } from "../settings/userdir";
 import { kst, minusDays } from "../auto/time";
 import { loadHistory, moveCash, type History } from "../manual/value";
 import { buildLedger, isFundCode, ledgerKey, mergeSeries, LIVE_KINDS, KIND_LABEL, type Built, type EntryInput, type Join, type LedgerEntry, type PriceSet } from "./ledger";
-import type { Flow } from "../manual/returns";
+import type { EveningReport } from "../auto/evening";
+import { accountReturns, moneySummary, type Flow } from "../manual/returns";
 import type { Snapshot } from "../manual/value";
 
 type Env = Record<string, string | undefined>;
@@ -202,4 +203,25 @@ export function mergedHistory(user: string, h: History = loadHistory(user), e: E
     flows[id] = start ? m.flows.filter((f) => f.date > start) : m.flows;
   }
   return { points, flows };
+}
+
+/** 계좌 누적 손익·수익률 (계좌 화면 누적 수익률과 같은 계산). now 는 아직 기록되지 않은 오늘 평가액 */
+export function cumulativeOf(user: string, id: string, now?: { date: string; total: number }, e: Env = process.env): { profit: number; ret: number } | null {
+  const m = mergedHistory(user, loadHistory(user, e), e);
+  const pts = [...(m.points[id] ?? [])];
+  const lastDate = pts.reduce((d, p) => (p.date > d ? p.date : d), "");
+  if (now && now.total > 0 && now.date > lastDate) pts.push({ date: now.date, total: now.total, cash: 0, stock: 0, cost: 0, at: new Date().toISOString() });
+  const r = accountReturns(pts, m.flows[id] ?? []);
+  const sum = moneySummary(r);
+  return r.length > 1 && sum ? { profit: Math.round(sum.profit), ret: r.at(-1)!.ret } : null;
+}
+
+/** 알림에 누적 손익을 붙임. 실패해도 알림은 보냄 */
+export function withCum(r: EveningReport, user: string, acct: string, e: Env = process.env): EveningReport {
+  if (r.status !== "ok") return r;
+  try {
+    const c = cumulativeOf(user, acct, r.accountTotal != null ? { date: r.runDate, total: r.accountTotal } : undefined, e);
+    if (c) r.cum = c;
+  } catch (err) { console.error(`[auto] ${user}/${acct} 누적 수익 계산 실패: ${(err as Error).message}`); }
+  return r;
 }
