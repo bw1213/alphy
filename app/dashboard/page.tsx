@@ -338,7 +338,7 @@ export default function DashboardPage() {
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <button className="primary" style={{ width: "auto" }} disabled={busy || !st} onClick={refresh}>{busy ? "받는 중…" : "시세·잔고 새로 받기"}</button>
           <span className="help" style={{ margin: 0 }}>
-            {viewAt ? `증권사 잔고 ${viewAt.slice(0, 16).replace("T", " ")} 기준(UTC)` : autoCount ? "증권사 잔고를 아직 읽지 않았습니다." : "자동 매매 계좌가 설정되지 않았습니다."}
+            {viewAt ? `증권사 잔고 ${new Date(viewAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short" })} 기준` : autoCount ? "증권사 잔고를 아직 읽지 않았습니다." : "자동 매매 계좌가 설정되지 않았습니다."}
             {st?.prices ? ` · 시세 ${st.prices.at.slice(0, 10)}` : ""}
           </span>
         </div>

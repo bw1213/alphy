@@ -392,7 +392,7 @@ export default function AutoAccount({ acct = "kis", onSwitch, onAdd }: { acct?: 
                 </ul>
                 {st.real.confirmedAt ? (
                   <div className="btns">
-                    <span style={{ fontSize: 13 }}>확인됨 ({new Date(st.real.confirmedAt).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })}){st.account === "real" ? " · 실전 계좌로 자동 주문합니다" : ""}</span>
+                    <span style={{ fontSize: 13 }}>확인됨 ({new Date(st.real.confirmedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short" })}){st.account === "real" ? " · 실전 계좌로 자동 주문합니다" : ""}</span>
                     <button disabled={!!busy} onClick={() => act("real", () => post("/api/auto", { acct, action: "real", on: false }), "실전 전환 확인을 취소했습니다. 실전 계좌로는 자동 주문하지 않습니다.")}>확인 취소</button>
                   </div>
                 ) : (

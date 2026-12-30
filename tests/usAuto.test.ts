@@ -83,7 +83,7 @@ describe("미국 자동 주문", () => {
     let d = await morningStart(plan, [report()], b, ny(D, US_SESSION.orderAt), {}, "US");
     expect(d).toMatchObject({ date: D, market: "US", phase: "placed" });
     expect(b.calls).toEqual(["buy AAPL 2"]);
-    expect(d.log[0]).toMatch(/^09:32 .*지정가/);
+    expect(d.log[0]).toMatch(/^23:32 .*지정가/);
     b.fill(201.5);
     d = await morningFollow(d, b, ny(D, "09:36"), US_SESSION.cutoff);
     expect(d.phase).toBe("done");
