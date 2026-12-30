@@ -56,6 +56,8 @@ export interface EveningReport {
   accountCash?: number;
   accountStock?: number;
   accountPnl?: number;
+  /** 누적 손익·수익률 (입출금 뺀, 계좌 화면과 같은 값) */
+  cum?: { profit: number; ret: number };
   kept?: boolean;
   targets?: { ticker: string; name: string; targetQty: number; curQty: number; price: number; weight: number; outside?: boolean }[];
   orders: AutoOrder[];
@@ -461,7 +463,8 @@ export function formatReport(r: EveningReport): string {
   const lines = [head];
   const manual = r.account === "manual";
   if (r.lossStop) lines.push(`!! 손실 한도 도달 -${r.lossStop.loss.toFixed(1)}% (한도 -${r.lossStop.limit}%) → 자동 매매 멈춤`);
-  if (r.accountTotal != null) lines.push(`평가액 ${won(r.accountTotal)}${r.accountPnl != null ? ` (${signed(r.accountPnl)})` : ""}`);
+  if (r.accountTotal != null) lines.push(`평가액 ${won(r.accountTotal)}${r.cum ? "" : r.accountPnl != null ? ` (${signed(r.accountPnl)})` : ""}`);
+  if (r.cum) lines.push(`누적 수익 ${signed(r.cum.profit)} (${r.cum.ret >= 0 ? "+" : ""}${r.cum.ret.toFixed(1)}%)`);
   const orderLine = (o: AutoOrder) => `- ${o.side === "buy" ? "매수" : "매도"} ${withCode(o.name, o.ticker)} ${o.qty}주 약 ${won(o.amount)}`;
   if (!r.orders.length) lines.push(`주문 없음${r.kept ? " (보유 유지)" : ""}`);
   else if (mixed) {

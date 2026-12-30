@@ -21,6 +21,7 @@ import { loadAccounts } from "../manual/store";
 import { KIS_ID, kisViewOf, loadHistory, refreshHistory, saveHistory, storeKisView, type KisRaw, type KisView } from "../manual/value";
 import { hasKisAccount, kisReader } from "../manual/kis";
 import { isTossId } from "../settings/userdir";
+import { withCum } from "../accounts/ledgerStore";
 import { clockOf, isMixed, krSession, marketOf, planMarket, planMarkets, KR_BUY_BAND, US_LIMIT_BAND, US_SESSION, type Market, type Session } from "./session";
 import { sessionOn } from "./calendar";
 import { addDays, detectLateOpen, krTradingStarted, refreshCalendar, tradingDay } from "../market/holidays";
@@ -302,6 +303,7 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
     try { savePerf(addPoint(perf, { date: r.runDate, total: r.accountTotal, cash: r.accountCash, stock: r.accountStock, flow }), u.id, e, acct); }
     catch (err) { console.error(`[auto] ${u.id}/${acct} 성과 기록 실패: ${(err as Error).message}`); }
   }
+  withCum(r, u.id, acct, e);
   if (r.lossStop && plan.enabled) savePlan({ ...plan, enabled: false, updatedAt: new Date().toISOString() }, u.id, e, acct);
   if (opts.notify !== false && r.status !== "holiday") await notifyAcct(u, acct, formatReport(r), e);
   return r;

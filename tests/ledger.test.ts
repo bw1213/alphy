@@ -3,7 +3,8 @@ import { tmpdir } from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildLedger, cleanEntry, mergeSeries, parseLedgerText, splitFactor, type LedgerEntry } from "@/lib/accounts/ledger";
-import { addEntries, deleteEntry, ledgerStatus, mergedHistory, rebuildAccount } from "@/lib/accounts/ledgerStore";
+import { addEntries, cumulativeOf, deleteEntry, ledgerStatus, mergedHistory, rebuildAccount, withCum } from "@/lib/accounts/ledgerStore";
+import { formatReport } from "@/lib/auto/evening";
 import { accountReturns, annualized, moneySummary, moneyWeighted, yearlyReturns } from "@/lib/manual/returns";
 import { loadAccounts, saveAccounts } from "@/lib/manual/store";
 import { loadHistory, saveHistory, setReturnStart } from "@/lib/manual/value";
@@ -150,5 +151,28 @@ describe("과거 기록 저장", () => {
     setReturnStart("owner", "kis", null, env);
     expect(mergedHistory("owner", loadHistory("owner", env), env).points.kis.length).toBe(3);
     expect(() => setReturnStart("owner", "kis", "어제", env)).toThrow(/날짜/);
+  });
+});
+
+describe("텔레그램 누적 수익", () => {
+  let dir = "";
+  let env: Record<string, string | undefined> = {};
+  beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), "alphy-cum-")); env = { ALPHY_CONFIG_DIR: dir }; });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("입출금을 빼고, 아직 기록 안 된 오늘 평가액을 더해 계산", () => {
+    saveHistory({ prices: null, points: { m1: [{ date: "2026-11-17", total: 1000, cash: 1000, stock: 0, cost: 0 }, { date: "2026-11-18", total: 1100, cash: 1100, stock: 0, cost: 0 }] }, kis: null,
+      flows: { m1: [{ id: "f1", date: "2026-11-19", amount: 500, at: "2026-11-19T01:00:00.000Z" }] } }, "owner", env);
+    const c = cumulativeOf("owner", "m1", { date: "2026-11-19", total: 1760 }, env)!;
+    expect(c.profit).toBe(260);
+    expect(c.ret).toBeCloseTo(26, 5);
+    const r = withCum({ runDate: "2026-11-19", ranAt: "", trigger: "schedule", status: "ok", label: "적립", accountTotal: 1760, accountPnl: 99, orders: [], sellLevels: [], warnings: [] }, "owner", "m1", env);
+    const text = formatReport(r);
+    expect(text).toContain("평가액 1,760원\n");
+    expect(text).toContain("누적 수익 +260원 (+26.0%)");
+  });
+
+  it("기록이 하루뿐이면 붙이지 않음", () => {
+    expect(cumulativeOf("owner", "none", { date: "2026-11-19", total: 1000 }, env)).toBeNull();
   });
 });
