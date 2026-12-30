@@ -210,7 +210,7 @@ export default function Page() {
     if (s.usFx) setUsFx(s.usFx);
     setUseDiv(s.dividends !== false); setDivTax(s.divTax ?? "15.4");
     setCompareIds(Array.isArray(s.compare) ? s.compare.slice(0, MAX_COMPARE) : []);
-    setLastMsg(s.savedAt ? `마지막 설정을 불러왔습니다 (${new Date(s.savedAt).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })} 저장).` : "마지막 설정을 불러왔습니다.");
+    setLastMsg(s.savedAt ? `마지막 설정을 불러왔습니다 (${new Date(s.savedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short" })} 저장).` : "마지막 설정을 불러왔습니다.");
   };
 
   // 바뀔 때마다(1초 쉬었다가) NAS 와 이 브라우저에 저장. 실행·화면 전환 때는 바로 저장

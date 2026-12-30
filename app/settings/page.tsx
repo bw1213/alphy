@@ -120,7 +120,7 @@ export default function SettingsPage() {
       {view.realOrdersAllowed ? (
         <div className="btns" style={{ marginTop: 8 }}>
           <button onClick={() => setServerLock(false)}>실전 주문 잠그기</button>
-          {sl?.at ? <span className="help" style={{ margin: 0 }}>{new Date(sl.at).toLocaleString("ko-KR")} 에 풂</span> : null}
+          {sl?.at ? <span className="help" style={{ margin: 0 }}>{new Date(sl.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} 에 풂</span> : null}
         </div>
       ) : !sl?.ownerTotp ? (
         <p className="help">잠금을 풀려면 먼저 아래 보안 칸에서 2단계 인증을 켜세요.</p>
