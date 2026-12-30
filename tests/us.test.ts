@@ -39,6 +39,14 @@ describe("야후 시세 · 원화 환산", () => {
       indicators: { quote: [{ open: [100, 101, null], high: [102, 103, null], low: [99, 100, null], close: [101.000001, 102, null], volume: [1000, 2000, null] }] },
     }], error: null },
   };
+  it("장 마감 뒤 마지막 날 종가만 비어 오면 정규장 마지막 가격으로", () => {
+    const j = structuredClone(json) as any;
+    const r = j.chart.result[0];
+    Object.assign(r.meta, { regularMarketPrice: 104.5, regularMarketTime: 1736197200 });
+    r.indicators.quote[0] = { open: [100, 101, 103], high: [102, 103, 105], low: [99, 100, 102], close: [101, null, null], volume: [1, 2, 3] };
+    expect(parseYahooChart(j).bars.map((b) => [b.date, b.close])).toEqual([["2025-01-02", 101], ["2025-01-06", 104.5]]);
+  });
+
   it("뉴욕 날짜로 일봉, 빈 값은 건너뜀, 배당 이벤트도 읽음", () => {
     const c = parseYahooChart(json);
     expect(c.bars.map((b) => b.date)).toEqual(["2025-01-02", "2025-01-03"]);

@@ -20,6 +20,7 @@ import { kisAnyEnv } from "../kis/userkeys";
 import { OWNER_ID } from "../settings/userdir";
 import { firstOk, longestDaily, supports, type MarketData } from "../market/provider";
 import { marketSources } from "../market/sources";
+import { prevTradingDay, tradingDay } from "../market/holidays";
 
 const ROOT = process.cwd();
 const CACHE = path.join(ROOT, ".cache");
@@ -91,6 +92,21 @@ export function needsAfterCloseRefresh(fetchedAt: number | undefined, now = Date
   return now >= close && (fetchedAt ?? 0) < close;
 }
 
+const US_RECHECK_MS = 5 * 60_000;
+
+/**
+ * 미국 시세(야후·증권사)는 뉴욕 장 마감(서머타임과 무관하게 21:15 UTC) 뒤에 한 번 더 받는다.
+ * 그렇게 받고도 마지막 거래일이 없으면 5분마다 다시 받는다
+ */
+export function needsUsRefresh(fetchedAt: number | undefined, lastBar: string, now = Date.now()): boolean {
+  let close = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T21:15:00Z`);
+  if (close > now) close -= 864e5;
+  if ((fetchedAt ?? 0) < close) return true;
+  const closeDay = new Date(close).toISOString().slice(0, 10);
+  const want = tradingDay("US", closeDay).open ? closeDay : prevTradingDay("US", closeDay);
+  return lastBar < want && now - (fetchedAt ?? 0) >= US_RECHECK_MS;
+}
+
 const plusDays = (iso: string, n: number) => new Date(Date.parse(iso) + n * 864e5).toISOString().slice(0, 10);
 const minusDays = (iso: string, n: number) => new Date(Date.parse(iso) - n * 864e5).toISOString().slice(0, 10);
 
@@ -131,7 +147,8 @@ export async function cachedDaily(symbol: string, start: string, src: "naver" | 
   }
   const covers = !!c && Array.isArray(c.bars) && c.bars.length > 0 && (c.from ?? c.bars[0].date) <= start;
   if (c && covers) {
-    if (c.fetched === today() && !needsAfterCloseRefresh(c.fetchedAt)) return c.bars;
+    const us = src === "yahoo" || src === "broker-us";
+    if (c.fetched === today() && !(us ? needsUsRefresh(c.fetchedAt, c.bars[c.bars.length - 1].date) : needsAfterCloseRefresh(c.fetchedAt))) return c.bars;
     try {
       const overlapFrom = minusDays(c.bars[c.bars.length - 1].date, 10);
       const fresh = await fetcher(symbol, overlapFrom);

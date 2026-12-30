@@ -27,8 +27,11 @@ export function parseYahooChart(j: any): YahooChart {
   const ts: number[] = r.timestamp ?? [];
   const q = r.indicators?.quote?.[0] ?? {};
   const byDate = new Map<string, Bar>();
+  // 장이 끝나고 몇 시간 동안 마지막 날 종가만 비어 옴 → 정규장 마지막 가격으로 채움
+  const lastPx = Number(r.meta?.regularMarketPrice), lastDay = r.meta?.regularMarketTime ? dayOf(Number(r.meta.regularMarketTime), off) : "";
   ts.forEach((t, k) => {
-    const o = q.open?.[k], h = q.high?.[k], l = q.low?.[k], c = q.close?.[k], v = q.volume?.[k];
+    const o = q.open?.[k], h = q.high?.[k], l = q.low?.[k], v = q.volume?.[k];
+    const c = q.close?.[k] ?? (lastPx > 0 && dayOf(t, off) === lastDay ? lastPx : null);
     if (![o, h, l, c].every((x) => typeof x === "number" && Number.isFinite(x) && x > 0)) return;
     // 소수점 4자리로 (야후는 float32 잡음이 섞여 옴)
     const r4 = (x: number) => Math.round(x * 1e4) / 1e4;
