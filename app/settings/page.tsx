@@ -10,6 +10,8 @@ import StockListCard from "@/components/StockListCard";
 import Info from "@/components/Info";
 import AppNav from "@/components/AppNav";
 import KisAccountsCard from "@/components/KisAccountsCard";
+import TelegramSettingsCard from "@/components/TelegramSettingsCard";
+import ScheduleCards from "@/components/ScheduleCards";
 import type { SettingsPatch, SettingsView as BaseView } from "@/lib/settings/view";
 
 type ServerLock = { at?: number; ownerTotp: boolean };
@@ -190,6 +192,7 @@ export default function SettingsPage() {
         </div>
         <div className="wide section"><h2>내 설정</h2></div>
         <KisAccountsCard accounts={view.kisAccounts ?? []} onChanged={(m) => { refresh(); flash(m); }} />
+        <TelegramSettingsCard />
         {realCard}
         {pwCard()}
         <SecurityCard />
@@ -199,6 +202,7 @@ export default function SettingsPage() {
           <StockListCard />
           <ServerStatusCard />
         </>)}
+        <ScheduleCards />
       </main>
     </>
   );
@@ -212,6 +216,8 @@ export default function SettingsPage() {
         <div className="wide section"><h2>내 설정</h2></div>
         <KisAccountsCard accounts={view.kisAccounts ?? []} onChanged={(m) => { refresh(); flash(m); }} />
 
+        <TelegramSettingsCard />
+
         {realCard}
 
         {pwCard()}
@@ -220,6 +226,8 @@ export default function SettingsPage() {
 
         <div className="wide section"><h2>관리<Info>모든 사용자에게 적용됩니다.</Info></h2></div>
         <UsersCard />
+
+        <ScheduleCards />
 
         <div className="card">
           <h2>백테스트 기본값</h2>
