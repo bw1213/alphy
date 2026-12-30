@@ -83,14 +83,29 @@ describe("섞은 운용 계산", () => {
     expect(text).not.toContain("저녁");
   });
 
+  const cash = async () => ({ env: "mock" as const, cash: 10_000_000, holdings: [] });
   it("한쪽 시장이 쉬었으면 직전 종가로 채워 계산, 새 시세가 없으면 건너뜀", async () => {
-    const data = { "069500": bars("2026-11-16", 300, 40_000), SPY: bars("2026-11-13", 300, 700_000) };
-    const r = await runEvening(mixPlan(), "schedule", { load: load(data), now: kstAt("2026-11-17", "07:00"), env, user: "owner", holdings: async () => ({ env: "mock" as const, cash: 10_000_000, holdings: [] }) });
+    const data = { "069500": bars("2026-11-26", 300, 40_000), SPY: bars("2026-11-25", 300, 700_000) };
+    const r = await runEvening(mixPlan(), "schedule", { load: load(data), now: kstAt("2026-11-27", "07:00"), env, user: "owner", holdings: cash, lastTry: false });
     expect(r.status).toBe("ok");
     expect(r.orders.some((o) => o.ticker === "SPY")).toBe(true);
-    expect(r.warnings.join(" ")).toContain("미국 시장이 2026-11-16에 쉬어");
-    const again = await runEvening(mixPlan(), "schedule", { load: load(data), now: kstAt("2026-11-18", "07:00"), env, user: "owner", prevDataDate: "2026-11-16" });
+    expect(r.warnings.join(" ")).toContain("미국 시장이 2026-11-26에 쉬어");
+    const xmas = { "069500": bars("2026-12-24", 300, 40_000), SPY: bars("2026-12-24", 300, 700_000) };
+    const again = await runEvening(mixPlan(), "schedule", { load: load(xmas), now: kstAt("2026-12-26", "07:00"), env, user: "owner", prevDataDate: "2026-12-24", lastTry: false });
     expect(again.status).toBe("holiday");
+  });
+
+  it("거래일인데 미국 시세가 아직 없으면 기다렸다 다시, 끝내 없어도 월말 리밸런싱은 함", async () => {
+    const data = { "069500": bars("2026-12-30", 300, 40_000), SPY: bars("2026-12-30", 300, 700_000) };
+    const plan = mixPlan({ startDate: "2026-12-01", strategy: { ...half, rebalance: "M" } });
+    const go = (lastTry: boolean) => runEvening(plan, "schedule", { load: load(data), now: kstAt("2027-01-01", "07:00"), env, user: "owner", holdings: cash, prevDataDate: "2026-12-30", lastTry });
+    const first = await go(false);
+    expect(first).toMatchObject({ status: "error", orders: [] });
+    expect(first.error).toContain("미국 2026-12-31 시세가 아직 없습니다");
+    const last = await go(true);
+    expect(last).toMatchObject({ status: "ok", dataDate: "2026-12-31" });
+    expect(last.orders.map((o) => o.ticker).sort()).toEqual(["069500", "SPY"]);
+    expect(last.warnings.join(" ")).toContain("그 전 종가로 계산");
   });
 
   it("padTrailing: 끝이 모자란 종목만 거래량 0 으로 채우고 원본은 그대로", () => {

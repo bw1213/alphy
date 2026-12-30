@@ -3,7 +3,7 @@ import path from "path";
 import { configDir, loadSettings } from "../settings/store";
 import { getUser, listUsers, type User } from "../settings/users";
 import type { Holding } from "../kis/trading";
-import { formatReport, runEvening, type EveningReport } from "./evening";
+import { formatReport, runEvening, WAITING, type EveningReport } from "./evening";
 import { appendLog, flowsOn, loadOwned, loadPlan, saveOwned, savePlan } from "./store";
 import { autoLimitFor, kisAccounts, kisAccountIds, kisAccountName, kisEnvFor } from "../kis/userkeys";
 import { tradeEnv } from "../kis/config";
@@ -264,7 +264,7 @@ export function krwShort(r: EveningReport, usdCash: number): number {
   return r.accountCash != null && short > 10_000 && usdCash + sum("sell", "US") > 10_000 ? short : 0;
 }
 
-export async function eveningFor(u: User, trigger: EveningReport["trigger"], opts: { notify?: boolean; e?: Env; mixed?: boolean; acct?: string; preview?: boolean } = {}): Promise<EveningReport | null> {
+export async function eveningFor(u: User, trigger: EveningReport["trigger"], opts: { notify?: boolean; e?: Env; mixed?: boolean; acct?: string; preview?: boolean; lastTry?: boolean } = {}): Promise<EveningReport | null> {
   const e = opts.e ?? process.env;
   const acct = opts.acct ?? KIS_ID;
   const plan = loadPlan(u.id, e, acct);
@@ -285,7 +285,7 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
   const flow = flowsAfter(perf.base, acctFlows);
   const limit = autoLimitFor(u.id, e);
   const former = loadOwned(u.id, e, acct);
-  const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: limit.maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished, former, forceDue: opts.preview,
+  const r = await runEvening(plan, trigger, { user: u.id, holdings, env: e, maxLoss: limit.maxLoss, accountBase: perf.base ? perf.base.total + flow : undefined, prevDataDate, unfinished, former, forceDue: opts.preview, lastTry: opts.lastTry,
     cap: perf.env === "real" ? limit.realBudget : undefined,
     startTotal: perf.base?.total, extra: perf.base && !flowsOn(plan) ? flow : undefined });
   if (isTossId(acct) && seen && r.fx) {
@@ -305,7 +305,7 @@ export async function eveningFor(u: User, trigger: EveningReport["trigger"], opt
   }
   withCum(r, u.id, acct, e);
   if (r.lossStop && plan.enabled) savePlan({ ...plan, enabled: false, updatedAt: new Date().toISOString() }, u.id, e, acct);
-  if (opts.notify !== false && r.status !== "holiday") await notifyAcct(u, acct, formatReport(r), e);
+  if (opts.notify !== false && r.status !== "holiday" && !r.error?.endsWith(WAITING)) await notifyAcct(u, acct, formatReport(r), e);
   return r;
 }
 
@@ -380,7 +380,7 @@ export async function mixTick(now = Date.now(), e: Env = process.env): Promise<v
       for (const a of planAccounts(user, e)) {
         if (prev && calcDone(loadLog(u.id, e, a), k.date)) continue;
         try {
-          const r = await eveningFor(user, "schedule", { e, mixed: true, acct: a });
+          const r = await eveningFor(user, "schedule", { e, mixed: true, acct: a, lastTry: (prev?.attempts ?? 0) + 1 >= MAX_ATTEMPTS });
           if (!r) continue;
           if (r.status === "error") fail++;
           console.log(`[auto] ${k.date} 섞은 운용 계산 ${u.id}/${a}: ${r.status}${r.error ? ` ${r.error}` : ""} 주문 ${r.orders.length}건`);

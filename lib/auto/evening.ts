@@ -14,6 +14,7 @@ import { runStrategyCode } from "../sandbox";
 import { kst, minusDays } from "./time";
 import { isMixed, marketOf, planMarket, planMarkets, type Market } from "./session";
 import { closedAround, nextTradingDay } from "./calendar";
+import { tradingDay } from "../market/holidays";
 import { backfillRequest } from "../data/backfillPick";
 import { withCode } from "../strategies/universe";
 
@@ -131,17 +132,21 @@ export interface EveningDeps {
   extra?: number;
   /** 이 운용이 예전에 담았던 종목: 전략 목록에서 빠졌어도 리밸런싱 날 팖 */
   former?: string[];
+  /** 예약 계산에서 다시 시도할 기회가 남았으면 false: 아직 안 들어온 시세를 기다림 */
+  lastTry?: boolean;
   /** 미리 보기: 오늘을 리밸런싱 날로 봄 */
   forceDue?: boolean;
 }
+
+export const WAITING = "시세가 아직 없습니다. 잠시 뒤 다시 계산합니다.";
 
 export interface Unfinished { ticker: string; side: "buy" | "sell"; qty: number; retry: number }
 
 
 type Bars = DataResponse["data"];
 
-export function padTrailing(data: Bars, maxDays = 7): Bars {
-  const dates = [...new Set(Object.values(data).flatMap((b) => b.map((x) => x.date)))].sort();
+export function padTrailing(data: Bars, maxDays = 7, until?: string): Bars {
+  const dates = [...new Set([...Object.values(data).flatMap((b) => b.map((x) => x.date)), ...(until ? [until] : [])])].sort();
   const lastAll = dates.at(-1);
   if (!lastAll) return data;
   const out: Bars = {};
@@ -218,14 +223,19 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
     r.markets = planMarkets(plan);
     const lastOf = (m: Market) => plan.tickers.filter((t) => marketOf(t) === m).map((t) => d.data[t]?.at(-1)?.date ?? "").sort().at(-1) ?? "";
     const kr = lastOf("KR"), us = lastOf("US");
-    const newest = [kr, us].sort().at(-1) ?? "";
+    const late = r.markets.filter((m) => (m === "KR" ? kr : us) < end && tradingDay(m, end, deps.env).open);
+    const lateNames = late.map((m) => (m === "KR" ? "한국" : "미국")).join("·");
+    if (late.length && deps.lastTry === false) throw new Error(`${lateNames} ${end} ${WAITING}`);
+    // 끝내 못 받아도 거래일이었으므로 그날까지 이어 월말 리밸런싱을 놓치지 않게
+    const newest = [kr, us, ...(late.length ? [end] : [])].sort().at(-1) ?? "";
     r.dataDate = newest || dataDate;
     if (!newest || (deps.prevDataDate && newest <= deps.prevDataDate)) {
       return { ...r, status: "holiday", noData: true, warnings: [`지난 계산 뒤로 새 시세가 없어 건너뜁니다. 마지막 시세 한국 ${kr || "없음"}, 미국 ${us || "없음"}.`] };
     }
-    if (kr && us && kr !== us) r.warnings.push(`${kr < us ? "한국" : "미국"} 시장이 ${kr < us ? us : kr}에 쉬어 그 시장 종목은 ${kr < us ? kr : us} 종가로 계산했습니다.`);
+    if (late.length) r.warnings.push(`${lateNames} ${end} 시세를 받지 못해 그 시장 종목은 그 전 종가로 계산했습니다.`);
+    else if (kr && us && kr !== us) r.warnings.push(`${kr < us ? "한국" : "미국"} 시장이 ${kr < us ? us : kr}에 쉬어 그 시장 종목은 ${kr < us ? kr : us} 종가로 계산했습니다.`);
     r.fx = d.fx?.at(-1)?.close;
-    data = padTrailing(d.data);
+    data = padTrailing(d.data, 7, late.length ? end : undefined);
   } else if (market === "US") {
     r.market = "US";
     const us = plan.tickers.map((t) => d.data[t]?.at(-1)?.date ?? "").sort().at(-1) ?? "";
