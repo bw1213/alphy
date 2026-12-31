@@ -10,6 +10,8 @@ import StockListCard from "@/components/StockListCard";
 import Info from "@/components/Info";
 import AppNav from "@/components/AppNav";
 import KisAccountsCard from "@/components/KisAccountsCard";
+import TelegramSettingsCard from "@/components/TelegramSettingsCard";
+import ScheduleCards from "@/components/ScheduleCards";
 import type { SettingsPatch, SettingsView as BaseView } from "@/lib/settings/view";
 
 type ServerLock = { at?: number; ownerTotp: boolean };
@@ -29,6 +31,9 @@ export default function SettingsPage() {
   const [pw, setPw] = useState({ current: "", next: "", next2: "" });
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  const [tab, setTab] = useState<"mine" | "admin">("mine");
+  useEffect(() => { if (window.location.hash === "#admin") setTab("admin"); }, []);
+  const pick = (t: "mine" | "admin") => { setTab(t); history.replaceState(null, "", t === "admin" ? "#admin" : window.location.pathname); };
 
   const applyView = (v: SettingsView) => {
     setView(v);
@@ -85,6 +90,13 @@ export default function SettingsPage() {
   const header = (
     <AppNav title="설정" sub={auth?.user && auth.multiUser ? `${auth.user.name}(${auth.user.id})` : undefined}
       extra={auth?.loggedIn ? <button className="link" onClick={logout}>로그아웃</button> : undefined} />
+  );
+
+  const tabs = (
+    <div className="tabs wide">
+      <button className={tab === "mine" ? "on" : ""} onClick={() => pick("mine")}>내 설정</button>
+      <button className={tab === "admin" ? "on" : ""} onClick={() => pick("admin")}>관리</button>
+    </div>
   );
 
   if (!auth) return <>{header}<main className="settings"><p className="help">확인 중…</p></main></>;
@@ -188,13 +200,16 @@ export default function SettingsPage() {
           <h2>내 계정<Info>앱키·계좌는 암호화되어 본인만 씁니다. 결과와 추천은 참고용이며 투자 책임은 본인에게 있습니다.</Info></h2>
           <p className="desc"><b>{auth.user.name}</b> (<code>{auth.user.id}</code>) · {auth.user.role === "admin" ? "관리자" : "일반 사용자"}</p>
         </div>
-        <div className="wide section"><h2>내 설정</h2></div>
-        <KisAccountsCard accounts={view.kisAccounts ?? []} onChanged={(m) => { refresh(); flash(m); }} />
-        {realCard}
-        {pwCard()}
-        <SecurityCard />
-        {auth.user.role === "admin" && (<>
-        <div className="wide section"><h2>관리<Info>모든 사용자에게 적용됩니다.</Info></h2></div>
+        {auth.user.role === "admin" && tabs}
+        {(auth.user.role !== "admin" || tab === "mine") && (<>
+          <KisAccountsCard accounts={view.kisAccounts ?? []} onChanged={(m) => { refresh(); flash(m); }} />
+          <TelegramSettingsCard />
+          {realCard}
+          {pwCard()}
+          <SecurityCard />
+        </>)}
+        {(auth.user.role !== "admin" || tab === "admin") && <ScheduleCards />}
+        {auth.user.role === "admin" && tab === "admin" && (<>
           <UsersCard />
           <StockListCard />
           <ServerStatusCard />
@@ -209,8 +224,12 @@ export default function SettingsPage() {
       <main className="settings">
         {(error || saved) && <div className="wide">{error ? <div className="error">{error}</div> : <span className="saved">✓ {saved}</span>}</div>}
 
-        <div className="wide section"><h2>내 설정</h2></div>
+        {tabs}
+
+        {tab === "mine" && (<>
         <KisAccountsCard accounts={view.kisAccounts ?? []} onChanged={(m) => { refresh(); flash(m); }} />
+
+        <TelegramSettingsCard />
 
         {realCard}
 
@@ -218,8 +237,12 @@ export default function SettingsPage() {
 
         <SecurityCard />
 
-        <div className="wide section"><h2>관리<Info>모든 사용자에게 적용됩니다.</Info></h2></div>
+        </>)}
+
+        {tab === "admin" && (<>
         <UsersCard />
+
+        <ScheduleCards />
 
         <div className="card">
           <h2>백테스트 기본값</h2>
@@ -270,6 +293,7 @@ export default function SettingsPage() {
           <p className="help">환경변수(.env)는 읽지 않습니다. 모든 설정은 이 화면에서 합니다.</p>
           </details>
         </div>
+        </>)}
       </main>
     </>
   );

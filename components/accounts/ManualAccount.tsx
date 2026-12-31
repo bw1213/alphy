@@ -9,7 +9,7 @@ import type { ManualPosition, ManualTrade, FeeRates } from "@/lib/manual/store";
 import type { PriceBook } from "@/lib/manual/value";
 import { fetchJob } from "@/lib/client/fetchData";
 import Info from "@/components/Info";
-import { HoldingsCard, LogCard, StrategyFields, TelegramCard, won, type TgState } from "@/components/accounts/AccountParts";
+import { HoldingsCard, LogCard, StrategyFields, won, type TgState } from "@/components/accounts/AccountParts";
 import AppNav from "@/components/AppNav";
 import AccountList from "@/components/AccountList";
 import AccountReturn from "@/components/accounts/AccountReturn";
@@ -272,7 +272,6 @@ export default function ManualAccount({ onSwitch }: { onSwitch?: (id: string) =>
             </>
           )}
           {sel && <Ledger key={sel} id={sel} onChanged={load} />}
-          <TelegramCard tg={tg} busy={busy} act={act} post={(url, body) => fetchJob(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })} />
         </section>
       </main>
     </>
