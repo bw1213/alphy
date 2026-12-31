@@ -328,8 +328,8 @@ export async function tick(now = Date.now(), e: Env = process.env): Promise<void
       for (const a of planAccounts(user, e)) {
         if (prev && calcDone(loadLog(u.id, e, a), k.date)) continue;
         try {
-          const r = await eveningFor(user, "schedule", { e, notify: false, acct: a });
-          if (r && r.status !== "holiday") parts.push(`${tagFor(user, a, e)}${formatReport(r)}`);
+          const r = await eveningFor(user, "schedule", { e, notify: false, acct: a, lastTry: (prev?.attempts ?? 0) + 1 >= MAX_ATTEMPTS });
+          if (r && r.status !== "holiday" && !r.error?.endsWith(WAITING)) parts.push(`${tagFor(user, a, e)}${formatReport(r)}`);
           if (r) {
             if (r.status === "error") fail++;
             console.log(`[auto] ${k.date} 저녁 계산 ${u.id}/${a}: ${r.status}${r.error ? ` ${r.error}` : ""} 주문 ${r.orders.length}건`);

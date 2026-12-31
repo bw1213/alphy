@@ -213,6 +213,23 @@ async function evening(plan: AutoPlan, r: EveningReport, deps: EveningDeps): Pro
   const bf = plan.tickers.length && u?.backfill ? backfillRequest(u.backfill, plan.tickers) : undefined;
   const d = await (deps.load ?? loadData)({ source, start: loadStart, end, tickers: plan.tickers.length ? plan.tickers : undefined,
     universeSize: u?.mode === "top" ? u.size : def.universeSize, dividends: true, indices: false, ...(bf ? { backfill: bf } : {}) });
+  let lost = plan.tickers.filter((t) => !d.data[t]?.length);
+  if (lost.length && source === "naver") {
+    try {
+      const x = await (deps.load ?? loadData)({ source: "kis", start: loadStart, end, tickers: lost, dividends: true, indices: false });
+      const got = lost.filter((t) => x.data[t]?.length);
+      for (const t of got) {
+        d.data[t] = x.data[t];
+        d.names[t] = x.names[t] ?? t;
+        if (x.dividends?.[t]) (d.dividends ??= {})[t] = x.dividends[t];
+        if (x.taxFree?.includes(t)) (d.taxFree ??= []).push(t);
+      }
+      d.fx ??= x.fx;
+      d.warnings = d.warnings.filter((w) => !got.some((t) => w.startsWith(`${t} 건너뜀`)));
+      lost = lost.filter((t) => !got.includes(t));
+    } catch { /* 증권사도 안 되면 아래에서 다시 시도 */ }
+  }
+  if (lost.length && deps.lastTry === false) throw new Error(`${lost.join(", ")} ${WAITING}`);
   const lastDates = Object.values(d.data).map((b) => b.at(-1)?.date ?? "").filter(Boolean);
   const dataDate = [...lastDates, d.benchmark?.at(-1)?.date ?? ""].sort().at(-1) ?? "";
   if (!dataDate) throw new Error("시세를 받지 못했습니다.");

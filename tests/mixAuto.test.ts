@@ -108,6 +108,26 @@ describe("섞은 운용 계산", () => {
     expect(last.warnings.join(" ")).toContain("그 전 종가로 계산");
   });
 
+  it("네이버에서 못 받은 종목은 증권사 시세로, 그래도 없으면 다시 시도", async () => {
+    const px = { "069500": bars("2026-11-16", 300, 40_000), SPY: bars("2026-11-16", 300, 700_000) };
+    const go = (broker: boolean, lastTry: boolean) => runEvening(mixPlan(), "schedule", { now: kstAt("2026-11-17", "07:00"), env, user: "owner", holdings: cash, lastTry,
+      load: async (q): Promise<DataResponse> => {
+        const base = { names: {}, benchmark: null, fx: [{ date: "2026-11-16", close: 1400 }] };
+        if (q.source !== "kis") return { ...base, data: { SPY: px.SPY }, warnings: ["069500 건너뜀: 069500: HTTP 403"] };
+        if (!broker) throw new Error("키 없음");
+        expect(q.tickers).toEqual(["069500"]);
+        return { ...base, data: { "069500": px["069500"] }, warnings: [] };
+      } });
+    const ok = await go(true, false);
+    expect(ok.status).toBe("ok");
+    expect(ok.orders.map((o) => o.ticker).sort()).toEqual(["069500", "SPY"]);
+    expect(ok.warnings.join(" ")).not.toContain("건너뜀");
+    expect((await go(false, false)).error).toContain("069500 시세가 아직 없습니다");
+    const last = await go(false, true);
+    expect(last.status).toBe("ok");
+    expect(last.warnings.join(" ")).toContain("069500 건너뜀");
+  });
+
   it("padTrailing: 끝이 모자란 종목만 거래량 0 으로 채우고 원본은 그대로", () => {
     const data = { A: bars("2026-11-16", 3, 10), B: bars("2026-11-13", 3, 20), C: bars("2026-10-01", 3, 30) };
     const out = padTrailing(data);
